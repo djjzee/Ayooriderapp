@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ayoo_background_dark">#171827</color>
+    <color name="ayoo_surface_dark">#242539</color>
+    <color name="ayoo_primary_dark">#C900CE</color>
+    <color name="ayoo_background_light">#F7F8FC</color>
+    <color name="ayoo_surface_light">#FFFFFF</color>
+    <color name="ayoo_primary_light">#C000C8</color>
+    <color name="ayoo_logo_pink">#EF06F1</color>
+</resources>

@@ -1,0 +1,9 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="28dp"
+    android:height="28dp"
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <path
+        android:fillColor="@color/ayoo_primary_light"
+        android:pathData="M256,48C247,48 239,53 235,62L69,439C62,455 79,470 94,462L256,378L418,462C433,470 450,455 443,439L277,62C273,53 265,48 256,48Z" />
+</vector>
