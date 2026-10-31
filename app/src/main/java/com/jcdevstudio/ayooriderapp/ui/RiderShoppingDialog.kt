@@ -189,11 +189,90 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
     }
 }
 
-@Composable private fun ProofPage(token:String,orderId:Long,s:JSONObject,device:String,busy:Boolean,onRefresh:()->Unit,onComplete:(Long)->Unit) {
-    val proofs=s.optJSONArray("proofs");fun has(kind:String):Boolean{if(proofs!=null)for(i in 0 until proofs.length())if(proofs.getJSONObject(i).optString("kind")==kind)return true;return false}
-    val deliveryStage=s.optString("state")=="purchase_completed"
-    val pricing=s.optJSONObject("pricing");val final=s.optLong("final_total_cents",pricing?.optLong("customer_total_cents")?:0);val prepaid=maxOf(0,s.optLong("collected_cents")-s.optLong("refunded_cents"));val codDue=pricing?.optLong("cod_due_cents")?:maxOf(0,final-prepaid)
-    Column(Modifier.fillMaxSize()) { Box(Modifier.weight(1f)){SecurePabiliPanel(token,orderId,s,device,SecurePabiliSection.PROOF,onRefresh)};Surface(shadowElevation=8.dp){Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){if(deliveryStage&&has("dropoff_package")&&codDue>0)Text("Collect ${peso(codDue)} from the customer, then confirm the exact cash received.",fontWeight=FontWeight.Bold);Button(onClick={onComplete(codDue)},enabled=!busy&&if(deliveryStage)has("dropoff_package") else has("receipt")&&has("pickup_items"),modifier=Modifier.fillMaxWidth().height(52.dp)){Text(if(!deliveryStage)"Confirm Goods & Start Delivery" else if(codDue>0)"COD RECEIVED · ${peso(codDue)}" else "Complete Delivery")}}} }
+@Composable private fun ProofPage(
+    token: String,
+    orderId: Long,
+    s: JSONObject,
+    device: String,
+    busy: Boolean,
+    onRefresh: () -> Unit,
+    onComplete: (Long) -> Unit
+) {
+    val proofs = s.optJSONArray("proofs")
+    fun has(kind: String): Boolean {
+        if (proofs != null) for (i in 0 until proofs.length()) {
+            val proof = proofs.optJSONObject(i) ?: continue
+            if (proof.optString("kind") == kind &&
+                proof.optString("state") in listOf("uploaded", "reviewed")) return true
+        }
+        return false
+    }
+
+    val deliveryStage = s.optString("state") == "purchase_completed"
+    val pricing = s.optJSONObject("pricing")
+    val final = s.optLong("final_total_cents", pricing?.optLong("customer_total_cents") ?: 0)
+    val recordedPrepaid = maxOf(0, s.optLong("collected_cents") - s.optLong("refunded_cents"))
+    // The SERVER owns the payment balance. No payment proof is inferred from
+    // a screenshot, GCash transfer notification, or the customer saying paid.
+    val codDue = maxOf(0L, pricing?.optLong("cod_due_cents")
+        ?: maxOf(0, final - recordedPrepaid))
+    var confirmCash by remember(orderId) { mutableStateOf(false) }
+
+    if (confirmCash) AlertDialog(
+        onDismissRequest = { confirmCash = false },
+        title = { Text("Confirm actual cash collection") },
+        text = {
+            Text("Did you physically receive exactly ${peso(codDue)} in cash from the customer? " +
+                "If the customer paid by GCash, do NOT mark it as cash. " +
+                "Refresh AYOO's verified payment status first. Unlinked GCash transfers are not automatically recorded.")
+        },
+        confirmButton = {
+            Button(onClick = { confirmCash = false; onComplete(codDue) }, enabled = !busy) {
+                Text("Yes, received cash")
+            }
+        },
+        dismissButton = { TextButton(onClick = { confirmCash = false }) { Text("Cancel") } }
+    )
+
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f)) {
+            SecurePabiliPanel(token, orderId, s, device, SecurePabiliSection.PROOF, onRefresh)
+        }
+        Surface(shadowElevation = 8.dp) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (deliveryStage) {
+                    Text("Final order total: ${peso(final)}", fontWeight = FontWeight.Bold)
+                    Text("Verified payment recorded by AYOO: ${peso(recordedPrepaid)}")
+                    Text(
+                        if (codDue == 0L) "Remaining COD: ₱0.00 · no additional cash collection"
+                        else "Outstanding COD: ${peso(codDue)} · do not collect amounts already verified by AYOO",
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (pricing?.optLong("refund_to_ayoo_pay_cents", 0L) ?: 0L > 0L)
+                        Text("Overpaid verified balance: ${peso(pricing!!.optLong("refund_to_ayoo_pay_cents"))}. AYOO Pay credit requires backend confirmation.")
+                    if (!has("dropoff_package"))
+                        Text("First: Photograph package at drop-off. The photo uploads automatically; no routine Admin approval is needed.")
+                    if (codDue > 0L)
+                        Text("Customer says they paid via GCash? Tap Refresh Verified Payment. Do not confirm cash you did not receive.")
+                    OutlinedButton(onClick = onRefresh, enabled = !busy,
+                        modifier = Modifier.fillMaxWidth()) { Text("Refresh Verified Payment") }
+                }
+                Button(
+                    onClick = {
+                        if (!deliveryStage || codDue == 0L) onComplete(0L)
+                        else confirmCash = true
+                    },
+                    enabled = !busy && if (deliveryStage) has("dropoff_package")
+                        else has("receipt") && has("pickup_items"),
+                    modifier = Modifier.fillMaxWidth().height(52.dp)
+                ) {
+                    Text(if (!deliveryStage) "Confirm Goods & Start Delivery"
+                        else if (codDue > 0L) "Confirm Cash COD · ${peso(codDue)}"
+                        else "Complete Delivery · Fully Paid")
+                }
+            }
+        }
+    }
 }
 
 @Composable private fun CallBar(name:String,status:String,seconds:Long){Surface(color=MaterialTheme.colorScheme.tertiaryContainer){Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically){Text("Calling ${name.ifBlank{"customer"}}",Modifier.weight(1f),fontWeight=FontWeight.Bold);Text(if(seconds>0)"%02d:%02d".format(seconds/60,seconds%60) else status)}}}
