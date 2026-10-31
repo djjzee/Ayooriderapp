@@ -214,8 +214,10 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
     val recordedPrepaid = maxOf(0, s.optLong("collected_cents") - s.optLong("refunded_cents"))
     // The SERVER owns the payment balance. No payment proof is inferred from
     // a screenshot, GCash transfer notification, or the customer saying paid.
-    val codDue = maxOf(0L, pricing?.optLong("cod_due_cents")
-        ?: maxOf(0, final - recordedPrepaid))
+    val serverCodDue = pricing?.takeIf {
+        it.has("cod_due_cents") && !it.isNull("cod_due_cents")
+    }?.optLong("cod_due_cents")
+    val codDue = securePabiliCodDueCents(final, recordedPrepaid, serverCodDue)
     var confirmCash by remember(orderId) { mutableStateOf(false) }
 
     if (confirmCash) AlertDialog(
@@ -262,8 +264,8 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
                         if (!deliveryStage || codDue == 0L) onComplete(0L)
                         else confirmCash = true
                     },
-                    enabled = !busy && if (deliveryStage) has("dropoff_package")
-                        else has("receipt") && has("pickup_items"),
+                    enabled = !busy && (if (deliveryStage) final > 0 && has("dropoff_package")
+                        else has("receipt") && has("pickup_items")),
                     modifier = Modifier.fillMaxWidth().height(52.dp)
                 ) {
                     Text(if (!deliveryStage) "Confirm Goods & Start Delivery"
