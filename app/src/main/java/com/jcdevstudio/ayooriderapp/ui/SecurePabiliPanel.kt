@@ -134,7 +134,7 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
                 capture.launch(androidx.core.content.FileProvider.getUriForFile(context,context.packageName+".fileprovider",file))
             }},modifier=Modifier.fillMaxWidth()){Text(if(saved)"✓ $label" else label)}
         }
-        Text("Photograph items and packages only. Avoid faces, IDs and private interiors. Photos are privately stored for review.")
+        Text("Photograph items and packages only. Avoid faces, IDs and private interiors. Photos are securely stored as delivery evidence. Routine photos do not need an Admin approval click.")
         }
     } else if(section==SecurePabiliSection.PROOF) {
         Text("Confirmed store payment is required before taking purchase photos.")
