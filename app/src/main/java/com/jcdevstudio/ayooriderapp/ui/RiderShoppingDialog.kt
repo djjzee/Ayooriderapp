@@ -244,9 +244,9 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (deliveryStage) {
                     Text("Final order total: ${peso(final)}", fontWeight = FontWeight.Bold)
-                    Text("Verified payment recorded by AYOO: ${peso(recordedPrepaid)}")
+                    Text("AYOO-recorded prepaid: ${peso(recordedPrepaid)}" + if (s.optBoolean("test_only")) " (TEST)" else "")
                     Text(
-                        if (codDue == 0L) "Remaining COD: ₱0.00 · no additional cash collection"
+                        if (codDue == 0L) "Remaining COD: ₱0.00 · no additional collection recorded"
                         else "Outstanding COD: ${peso(codDue)} · do not collect amounts already verified by AYOO",
                         fontWeight = FontWeight.Bold
                     )
@@ -270,7 +270,7 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
                 ) {
                     Text(if (!deliveryStage) "Confirm Goods & Start Delivery"
                         else if (codDue > 0L) "Confirm Cash COD · ${peso(codDue)}"
-                        else "Complete Delivery · Fully Paid")
+                        else "Complete Delivery · No COD Due")
                 }
             }
         }
