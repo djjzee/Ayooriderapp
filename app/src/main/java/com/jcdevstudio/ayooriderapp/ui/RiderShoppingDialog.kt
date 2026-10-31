@@ -248,7 +248,7 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
                         else "Outstanding COD: ${peso(codDue)} · do not collect amounts already verified by AYOO",
                         fontWeight = FontWeight.Bold
                     )
-                    if (pricing?.optLong("refund_to_ayoo_pay_cents", 0L) ?: 0L > 0L)
+                    if ((pricing?.optLong("refund_to_ayoo_pay_cents") ?: 0L) > 0L)
                         Text("Overpaid verified balance: ${peso(pricing!!.optLong("refund_to_ayoo_pay_cents"))}. AYOO Pay credit requires backend confirmation.")
                     if (!has("dropoff_package"))
                         Text("First: Photograph package at drop-off. The photo uploads automatically; no routine Admin approval is needed.")
