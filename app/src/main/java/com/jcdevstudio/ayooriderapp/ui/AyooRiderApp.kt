@@ -1939,17 +1939,17 @@ private fun EarningsScreen(session: RiderSessionManager, refreshTick: Int) {
                         Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .45f))) {
                             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 FinanceValueRow("Gross earnings today", peso(s.todayEarnings))
-                                FinanceValueRow("COD cash retained / old COD paid", peso(s.todayEarningsAppliedToCod), AyooPinkDeep)
+                                FinanceValueRow("COD earnings retained from customer cash", peso(s.todayEarningsAppliedToCod), AyooPinkDeep)
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = .35f))
-                                FinanceValueRow("Available for GCash cashout", peso(s.todayWithdrawableEarnings), AyooGreen)
-                                Text("For COD rides, your earning is already part of the cash paid by the customer—you keep it in full. For online-paid rides, only the amount not used for an older COD balance becomes available for GCash cashout.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                                FinanceValueRow("Verified GCash cashout balance", peso(s.payoutAvailable), AyooGreen)
+                                Text("COD earnings are already retained from the customer cash and are not another cashout. Only settled, cash-backed earnings appear in Verified GCash cashout balance. AYOO COD remittance is net of those retained earnings.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                             }
                         }
                     }
                     item {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FinanceMetricCard("Week available", peso(s.weekWithdrawableEarnings), Modifier.weight(1f))
-                            FinanceMetricCard("Month available", peso(s.monthWithdrawableEarnings), Modifier.weight(1f))
+                            FinanceMetricCard("Week gross", peso(s.weekEarnings), Modifier.weight(1f))
+                            FinanceMetricCard("Month gross", peso(s.monthEarnings), Modifier.weight(1f))
                             FinanceMetricCard("COD earnings kept", peso(s.totalEarningsAppliedToCod), Modifier.weight(1f))
                         }
                     }
