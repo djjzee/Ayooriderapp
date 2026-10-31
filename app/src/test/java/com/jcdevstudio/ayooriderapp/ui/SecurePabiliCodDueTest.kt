@@ -31,4 +31,20 @@ class SecurePabiliCodDueTest {
     @Test fun malformedNegativeDueNeverAsksForNegativeCash() {
         assertEquals(0L, securePabiliCodDueCents(64100L, 50000L, -1000L))
     }
+
+    @Test fun fullyPaidButtonSaysDelivered() {
+        assertEquals("Delivered", securePabiliDropoffButtonLabel(0L))
+    }
+
+    @Test fun overpaidButtonSaysDelivered() {
+        assertEquals("Delivered", securePabiliDropoffButtonLabel(-5900L))
+    }
+
+    @Test fun partiallyPaidButtonShowsExactRemainingCollection() {
+        assertEquals("Customer Collect: ₱141.00", securePabiliDropoffButtonLabel(14100L))
+    }
+
+    @Test fun unpaidButtonShowsFullBalance() {
+        assertEquals("Customer Collect: ₱641.00", securePabiliDropoffButtonLabel(64100L))
+    }
 }
