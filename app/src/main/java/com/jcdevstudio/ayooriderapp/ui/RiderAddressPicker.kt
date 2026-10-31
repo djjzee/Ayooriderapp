@@ -26,7 +26,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 
-// Only our own address page receives this bridge. Navigation stays on that page.
+// Geoapify autocomplete and MapLibre pin run on our same-origin AYOO website address page.
 class AddressBridge(val selected: (String) -> Unit, val current: () -> Unit, val resolved: (String) -> Unit) {
     @JavascriptInterface fun selected(value: String) = selected.invoke(value)
     @JavascriptInterface fun resolved(value: String) = resolved.invoke(value)
@@ -117,7 +117,7 @@ fun rememberRiderAddressPicker(initialAddress: RiderPickedAddress? = null, onSel
                 else permissions.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
             }
         }, { value -> view.post { view.completeAddress(value) } }), "RiderAddress")
-        val url = AppEnvironment.apiBaseUrl.substringBefore("api/v1/") + "rider/address.php"
+        val url = AppEnvironment.apiBaseUrl.substringBefore("api/v1/") + "rider/address.php?draft=rider&v=geoapify-20261101"
         view.loadUrl(url)
         onDispose { view.removeJavascriptInterface("RiderAddress"); view.stopLoading(); view.destroy() }
     }
