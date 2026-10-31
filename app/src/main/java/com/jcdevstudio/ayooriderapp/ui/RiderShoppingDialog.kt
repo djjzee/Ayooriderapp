@@ -269,8 +269,7 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
                     modifier = Modifier.fillMaxWidth().height(52.dp)
                 ) {
                     Text(if (!deliveryStage) "Confirm Goods & Start Delivery"
-                        else if (codDue > 0L) "Confirm Cash COD · ${peso(codDue)}"
-                        else "Complete Delivery · No COD Due")
+                        else securePabiliDropoffButtonLabel(codDue))
                 }
             }
         }
