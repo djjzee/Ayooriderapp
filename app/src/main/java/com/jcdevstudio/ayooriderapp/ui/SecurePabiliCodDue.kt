@@ -13,3 +13,12 @@ internal fun securePabiliCodDueCents(
         verifiedNetPrepaidCents.coerceAtLeast(0L)).coerceAtLeast(0L)
     return (serverDueCents ?: calculatedDue).coerceAtLeast(0L)
 }
+
+/**
+ * Shop & Deliver drop-off action label only; does not confirm a payment.
+ * The remaining amount must come from backend-verified payment records.
+ */
+internal fun securePabiliDropoffButtonLabel(codDueCents: Long): String =
+    if (codDueCents <= 0L) "Delivered"
+    else "Customer Collect: " +
+        String.format(java.util.Locale.US, "₱%,.2f", codDueCents / 100.0)
