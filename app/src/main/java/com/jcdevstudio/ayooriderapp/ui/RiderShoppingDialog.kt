@@ -190,10 +190,55 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
 }
 
 @Composable private fun ProofPage(token:String,orderId:Long,s:JSONObject,device:String,busy:Boolean,onRefresh:()->Unit,onComplete:(Long)->Unit) {
-    val proofs=s.optJSONArray("proofs");fun has(kind:String):Boolean{if(proofs!=null)for(i in 0 until proofs.length())if(proofs.getJSONObject(i).optString("kind")==kind)return true;return false}
+    val proofs=s.optJSONArray("proofs")
+    fun has(kind:String):Boolean {
+        if(proofs!=null)for(i in 0 until proofs.length())
+            if(proofs.getJSONObject(i).optString("kind")==kind)return true
+        return false
+    }
     val deliveryStage=s.optString("state")=="purchase_completed"
-    val pricing=s.optJSONObject("pricing");val final=s.optLong("final_total_cents",pricing?.optLong("customer_total_cents")?:0);val prepaid=maxOf(0,s.optLong("collected_cents")-s.optLong("refunded_cents"));val codDue=pricing?.optLong("cod_due_cents")?:maxOf(0,final-prepaid)
-    Column(Modifier.fillMaxSize()) { Box(Modifier.weight(1f)){SecurePabiliPanel(token,orderId,s,device,SecurePabiliSection.PROOF,onRefresh)};Surface(shadowElevation=8.dp){Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){if(deliveryStage&&has("dropoff_package")&&codDue>0)Text("Collect ${peso(codDue)} from the customer, then confirm the exact cash received.",fontWeight=FontWeight.Bold);Button(onClick={onComplete(codDue)},enabled=!busy&&if(deliveryStage)has("dropoff_package") else has("receipt")&&has("pickup_items"),modifier=Modifier.fillMaxWidth().height(52.dp)){Text(if(!deliveryStage)"Confirm Goods & Start Delivery" else if(codDue>0)"COD RECEIVED · ${peso(codDue)}" else "Complete Delivery")}}} }
+    val pricing=s.optJSONObject("pricing")
+    val final=s.optLong("final_total_cents",pricing?.optLong("customer_total_cents")?:0)
+    val prepaid=maxOf(0,s.optLong("collected_cents")-s.optLong("refunded_cents"))
+    // A verified online payment may have a receipt difference. This is NOT
+    // an entirely unpaid COD order: show only the exact remaining balance.
+    val customerCollect=maxOf(0,final-prepaid)
+    val paymentMethod=s.optString("payment_method","")
+    val isOriginallyPrepaid=paymentMethod!="cod" && prepaid>0
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f)){
+            SecurePabiliPanel(token,orderId,s,device,SecurePabiliSection.PROOF,onRefresh)
+        }
+        Surface(shadowElevation=8.dp) {
+            Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                if(deliveryStage && customerCollect>0){
+                    Text("Customer Collect: ${peso(customerCollect)}",fontWeight=FontWeight.Bold,
+                        color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.titleLarge)
+                    Text(
+                        if(isOriginallyPrepaid)"Original online payment is recorded. Collect only this remaining store-receipt difference."
+                        else "Collect the exact amount from the customer.",
+                        color=MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else if(deliveryStage && isOriginallyPrepaid){
+                    Text("Customer payment covered",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.SemiBold)
+                }
+                Button(
+                    onClick={onComplete(customerCollect)},
+                    enabled=!busy && (if(deliveryStage)has("dropoff_package") else has("receipt")&&has("pickup_items")),
+                    modifier=Modifier.fillMaxWidth().height(52.dp)
+                ){
+                    Text(if(!deliveryStage)"Confirm Goods & Start Delivery"
+                        else if(customerCollect>0)"CONFIRM CASH RECEIVED · ${peso(customerCollect)}"
+                        else "Complete Delivery")
+                }
+                if(deliveryStage && customerCollect>0){
+                    Text("Only tap Confirm Cash Received after the customer actually hands over the full amount. Never mark unpaid cash as received.",
+                        color=MaterialTheme.colorScheme.onSurfaceVariant,
+                        style=MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
 }
 
 @Composable private fun CallBar(name:String,status:String,seconds:Long){Surface(color=MaterialTheme.colorScheme.tertiaryContainer){Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically){Text("Calling ${name.ifBlank{"customer"}}",Modifier.weight(1f),fontWeight=FontWeight.Bold);Text(if(seconds>0)"%02d:%02d".format(seconds/60,seconds%60) else status)}}}
