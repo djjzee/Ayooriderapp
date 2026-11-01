@@ -739,9 +739,10 @@ object RiderApiClient {
         Unit
     }
 
-    suspend fun updateOrderStatus(token: String, orderId: Long, status: String, codAmount: Double? = null) = withContext(Dispatchers.IO) {
+    suspend fun updateOrderStatus(token: String, orderId: Long, status: String, codAmount: Double? = null, customerCredit: Boolean = false) = withContext(Dispatchers.IO) {
         val body = JSONObject().put("order_id", orderId).put("status", status)
         codAmount?.let { body.put("cod_amount", it) }
+        if(customerCredit)body.put("customer_credit",true)
         request(
             "POST",
             "rider/orders/status.php",
