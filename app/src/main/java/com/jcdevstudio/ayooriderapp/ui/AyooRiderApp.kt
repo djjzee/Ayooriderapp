@@ -1769,7 +1769,7 @@ private fun ActiveDeliveryScreen(
                                 modifier = Modifier.weight(1f)
                             ) { Text("Map to pharmacy") }
                             OutlinedButton(
-                                onClick = { openMapPoint(context, job.deliveryLatitude, job.deliveryLongitude, job.deliveryAddress) },
+                                onClick = { navigateAddress("Deliver to customer", job.deliveryAddress, job.deliveryLatitude, job.deliveryLongitude) },
                                 modifier = Modifier.weight(1f)
                             ) { Text("Map to customer") }
                         }
@@ -2765,6 +2765,7 @@ private fun DeliveryCard(
 
 @Composable
 private fun ReadyPickupCompactCard(order: RiderOrder, accepting: Boolean, onDetails: () -> Unit, onAccept: () -> Unit) {
+    val navigateAddress = rememberRiderAddressNavigation()
     Card(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(onClick = onDetails),
         shape = RoundedCornerShape(18.dp),
@@ -2779,7 +2780,10 @@ private fun ReadyPickupCompactCard(order: RiderOrder, accepting: Boolean, onDeta
                 else Surface(Modifier.size(50.dp), shape = RoundedCornerShape(13.dp), color = AyooPinkSoft) { Box(contentAlignment = Alignment.Center) { Text(order.store.name.trim().take(2).uppercase().ifBlank { "ST" }, color = AyooPinkDeep, fontWeight = FontWeight.Black) } }
                 Column(Modifier.padding(start = 10.dp).weight(1f)) {
                     Text(order.store.name, color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(order.store.address.ifBlank { "Store address not set" }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(order.store.address.ifBlank { "Store address not set" } + "  ↗",
+                        color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clickable { navigateAddress("Pickup: ${order.store.name}",order.store.address,order.store.latitude,order.store.longitude) },
+                        fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Surface(color = if (order.paymentMethod == "cod") AyooTheme.colors.warningSurface else AyooTheme.colors.successSurface, shape = RoundedCornerShape(999.dp)) { Text(if (order.paymentMethod == "cod") "COD • ${peso(order.codCollectAmount)}" else "PAID", modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp), color = if (order.paymentMethod == "cod") AyooTheme.colors.warning else AyooGreen, fontSize = 11.sp, fontWeight = FontWeight.Black) }
@@ -2790,7 +2794,10 @@ private fun ReadyPickupCompactCard(order: RiderOrder, accepting: Boolean, onDeta
                 Column(Modifier.size(50.dp, 42.dp), horizontalAlignment = Alignment.CenterHorizontally) { Text("⋮", color = MaterialTheme.colorScheme.outline, fontSize = 20.sp, fontWeight = FontWeight.Black); Box(Modifier.size(12.dp).clip(CircleShape).background(AyooPurple)) }
                 Column(Modifier.padding(start = 10.dp).weight(1f)) {
                     Text(order.customer.name.ifBlank { "Customer" }, color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(order.deliveryAddress, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(order.deliveryAddress + "  ↗",
+                        color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clickable { navigateAddress("Deliver to customer",order.deliveryAddress,order.deliveryLatitude,order.deliveryLongitude) },
+                        fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(999.dp)) { Text("${formatCompactKm(order.storeToCustomerKm)} • from pickup", modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = AyooMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
             }
@@ -3191,12 +3198,12 @@ private fun openGoogleMapsNavigation(
     address: String
 ): Boolean {
     val destination = if (latitude != null && longitude != null) "$latitude,$longitude" else Uri.encode(address)
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$destination&mode=d")).apply {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$destination&mode=l")).apply {
         setPackage("com.google.android.apps.maps")
     }
     val native=runCatching { context.startActivity(intent); true }.getOrDefault(false)
     if(native)return true
-    val web=if(latitude!=null&&longitude!=null)Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$latitude,$longitude&travelmode=driving") else Uri.parse("https://www.google.com/maps/dir/?api=1&destination=${Uri.encode(address)}&travelmode=driving")
+    val web=if(latitude!=null&&longitude!=null)Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$latitude,$longitude&travelmode=two-wheeler&dir_action=navigate") else Uri.parse("https://www.google.com/maps/dir/?api=1&destination=${Uri.encode(address)}&travelmode=two-wheeler&dir_action=navigate")
     return runCatching{context.startActivity(Intent(Intent.ACTION_VIEW,web));true}.getOrDefault(false)
 }
 
