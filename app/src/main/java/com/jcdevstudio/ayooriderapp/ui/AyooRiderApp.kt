@@ -867,8 +867,10 @@ private fun RiderMain(
     val riderPreferences = remember { context.getSharedPreferences("ayoo_rider_preferences", Context.MODE_PRIVATE) }
     var autoAcceptEnabled by remember { mutableStateOf(riderPreferences.getBoolean("auto_accept_ready_orders", false)) }
     var defaultNavigation by remember {
-        val saved = riderPreferences.getString("default_navigation_mode_v2", "ayoo") ?: "ayoo"
-        mutableStateOf(if (saved in setOf("ayoo", "google", "waze")) saved else "ayoo")
+        val saved = riderPreferences.getString("default_navigation_mode_v3", null)
+            ?: riderPreferences.getString("default_navigation_mode_v2", "ask")
+            ?: "ask"
+        mutableStateOf(if (saved in setOf("google", "waze")) saved else "ask")
     }
     var chatAlert by remember { mutableStateOf<Pair<RiderOrder, RiderOrderMessage>?>(null) }
     var chatTargetOrderId by remember { mutableStateOf<Long?>(null) }
@@ -1051,7 +1053,7 @@ private fun RiderMain(
                     defaultNavigation = defaultNavigation,
                     onDefaultNavigationChanged = { navigation ->
                         defaultNavigation = navigation
-                        riderPreferences.edit().putString("default_navigation_mode_v2", navigation).apply()
+                        riderPreferences.edit().putString("default_navigation_mode_v3", navigation).apply()
                     },
                     onLoggedOut = onLoggedOut
                 )
@@ -1470,6 +1472,7 @@ private fun ActiveDeliveryScreen(
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val navigateAddress = rememberRiderAddressNavigation()
     var orders by remember { mutableStateOf<List<RiderOrder>>(emptyList()) }
     var pabiliJobs by remember { mutableStateOf<List<RiderPabiliJob>>(emptyList()) }
     var pharmacyJobs by remember { mutableStateOf<List<RiderPharmacyJob>>(emptyList()) }
@@ -1619,7 +1622,9 @@ private fun ActiveDeliveryScreen(
             item {
                 DeliveryCard(
                     order = order,
-                    showItems = true
+                    showItems = true,
+                    onNavigatePickup = { navigateAddress("Pickup: ${order.store.name}", order.store.address, order.store.latitude, order.store.longitude) },
+                    onNavigateDelivery = { navigateAddress("Deliver to customer", order.deliveryAddress, order.deliveryLatitude, order.deliveryLongitude) }
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1685,8 +1690,8 @@ private fun ActiveDeliveryScreen(
                 PabiliJobCard(job) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { openMapPoint(context, job.pickupLatitude, job.pickupLongitude, job.buyFrom) }, modifier = Modifier.weight(1f)) { Text("Map to shop") }
-                            OutlinedButton(onClick = { openMapPoint(context, job.deliveryLatitude, job.deliveryLongitude, job.deliveryAddress) }, modifier = Modifier.weight(1f)) { Text("Map to customer") }
+                            OutlinedButton(onClick = { navigateAddress("Pabili pickup", job.buyFrom, job.pickupLatitude, job.pickupLongitude) }, modifier = Modifier.weight(1f)) { Text("Map to shop") }
+                            OutlinedButton(onClick = { navigateAddress("Deliver to customer", job.deliveryAddress, job.deliveryLatitude, job.deliveryLongitude) }, modifier = Modifier.weight(1f)) { Text("Map to customer") }
                         }
                         when (job.status) {
                             "rider_assigned" -> {
@@ -1760,11 +1765,7 @@ private fun ActiveDeliveryScreen(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
                                 onClick = {
-                                    if (job.pharmacyLatitude != null && job.pharmacyLongitude != null) {
-                                        openMapPoint(context, job.pharmacyLatitude, job.pharmacyLongitude, job.pharmacyName)
-                                    } else {
-                                        openMap(context, job.pharmacyAddress)
-                                    }
+                                    navigateAddress("Pharmacy pickup", job.pharmacyAddress.ifBlank { job.pharmacyName }, job.pharmacyLatitude, job.pharmacyLongitude)
                                 },
                                 modifier = Modifier.weight(1f)
                             ) { Text("Map to pharmacy") }
@@ -2657,9 +2658,9 @@ private fun RiderSettingsScreen(
         }
         item {
             Text("Default map", fontWeight = FontWeight.Black, fontSize = 18.sp)
-            Text("The navigation icon opens this map automatically.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            Text("Tap any store or customer address, or the navigation icon. Opens Google Maps or Waze externally, never in-app guidance.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
         }
-        items(listOf("ayoo" to "AYOO in-app turn-by-turn (Default)", "google" to "Google Maps", "waze" to "Waze")) { option ->
+        items(listOf("ask" to "Ask me each time (Default)", "google" to "Google Maps", "waze" to "Waze")) { option ->
             Surface(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { onDefaultNavigationChanged(option.first) },
                 color = MaterialTheme.colorScheme.surfaceVariant,
@@ -2864,6 +2865,7 @@ private fun formatCompactKm(value: Double?): String = value?.let { String.format
 @Composable
 private fun PharmacyJobCard(job: RiderPharmacyJob, actions: @Composable () -> Unit) {
     val context = LocalContext.current
+    val navigateAddress = rememberRiderAddressNavigation()
     Card(modifier = Modifier.fillMaxWidth().clickable(enabled = !job.canAccept) { Toast.makeText(context, job.acceptBlockReason ?: "This job is currently unavailable.", Toast.LENGTH_LONG).show() }, shape = RoundedCornerShape(10.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -2875,14 +2877,18 @@ private fun PharmacyJobCard(job: RiderPharmacyJob, actions: @Composable () -> Un
             }
             Text(job.pharmacyName, fontWeight = FontWeight.Bold)
             if(job.status in setOf("rider_assigned","arrived_at_pharmacy","picked_up","on_the_way")) com.jcdevstudio.ayooriderapp.calling.InternetCallButton("pharmacy",job.id.toString(),"Call Customer")
-            Text(job.pharmacyAddress, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(job.pharmacyAddress.ifBlank { "Tap to navigate to pharmacy" }, fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clickable { navigateAddress("Pharmacy pickup", job.pharmacyAddress.ifBlank { job.pharmacyName }, job.pharmacyLatitude, job.pharmacyLongitude) })
             HorizontalDivider()
             Text("Medicines", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(job.requestedItems, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             job.availabilityNotes?.let { Text("Pharmacy note: $it", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             job.customerNotes?.let { Text("Customer note: $it", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Text("Customer: ${job.customerName}", fontSize = 12.sp)
-            Text("Deliver to: ${job.deliveryAddress}", fontSize = 12.sp)
+            Text("Deliver to: ${job.deliveryAddress}  ↗", fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clickable { navigateAddress("Deliver to customer", job.deliveryAddress, job.deliveryLatitude, job.deliveryLongitude) })
             Text("Payment: ${job.paymentMethod.uppercase()} • Total ${peso(job.total)}", fontWeight = FontWeight.Bold, fontSize = 12.sp)
             job.acceptBlockReason?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
             actions()
@@ -2893,6 +2899,7 @@ private fun PharmacyJobCard(job: RiderPharmacyJob, actions: @Composable () -> Un
 @Composable
 private fun PabiliJobCard(job: RiderPabiliJob, actions: @Composable () -> Unit) {
     val context = LocalContext.current
+    val navigateAddress = rememberRiderAddressNavigation()
     Card(
         modifier = Modifier.fillMaxWidth().clickable(enabled = !job.canAccept) { Toast.makeText(context, job.acceptBlockReason ?: "This job is currently unavailable.", Toast.LENGTH_LONG).show() },
         shape = RoundedCornerShape(10.dp),
@@ -2912,7 +2919,9 @@ private fun PabiliJobCard(job: RiderPabiliJob, actions: @Composable () -> Unit) 
                 Icon(painterResource(R.drawable.ic_ayoo_store), contentDescription = null, modifier = Modifier.size(20.dp))
                 Text("Buy from", fontWeight = FontWeight.Bold)
             }
-            Text(job.buyFrom, fontWeight = FontWeight.SemiBold)
+            Text(job.buyFrom + "  ↗", fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.clickable { navigateAddress("Pabili pickup", job.buyFrom, job.pickupLatitude, job.pickupLongitude) })
             if(job.status in setOf("rider_assigned","arrived_at_shop","purchased","on_the_way")) com.jcdevstudio.ayooriderapp.calling.InternetCallButton("pabili",job.id.toString(),"Call Customer")
             Text("Shopping list", fontWeight = FontWeight.Bold)
             Text(job.itemList, fontSize = 13.sp)
@@ -2925,7 +2934,9 @@ private fun PabiliJobCard(job: RiderPabiliJob, actions: @Composable () -> Unit) 
                 Text("Deliver to", fontWeight = FontWeight.Bold)
             }
             Text(job.customerName, fontWeight = FontWeight.SemiBold)
-            Text(job.deliveryAddress, fontSize = 13.sp)
+            Text(job.deliveryAddress + "  ↗", fontSize = 13.sp, color = MaterialTheme.colorScheme.secondary,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clickable { navigateAddress("Deliver to customer", job.deliveryAddress, job.deliveryLatitude, job.deliveryLongitude) })
             job.notes?.let { Text("Note: $it", fontSize = 13.sp) }
             Surface(color = AyooTheme.colors.warningSurface, shape = RoundedCornerShape(10.dp)) {
                 Column(Modifier.fillMaxWidth().padding(10.dp)) {
@@ -3086,6 +3097,40 @@ internal fun RiderCallOrderChat(token: String, orderId: Long, otherName: String,
                         shape=RoundedCornerShape(20.dp)
                     ){Text("Send")}
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Shared Rider navigation opener. Reads current phone Settings on each tap and
+ * launches a standalone Google Maps or Waze app without a billable AYOO Routes API.
+ */
+@Composable
+internal fun rememberRiderAddressNavigation(): (String, String, Double?, Double?) -> Unit {
+    val context = LocalContext.current
+    var chooser by remember { mutableStateOf<NavigationTarget?>(null) }
+    chooser?.let { target ->
+        NavigationChooserDialog(target = target, onDismiss = { chooser = null })
+    }
+    return { title, address, latitude, longitude ->
+        val hasPin = latitude != null && longitude != null &&
+            latitude.isFinite() && longitude.isFinite() &&
+            latitude in 4.0..22.0 && longitude in 116.0..127.0
+        val lat = latitude.takeIf { hasPin }
+        val lng = longitude.takeIf { hasPin }
+        if (!hasPin && address.isBlank()) {
+            Toast.makeText(context, "Location is missing. Ask the customer or store to confirm their pin.", Toast.LENGTH_SHORT).show()
+        } else {
+            val prefs = context.getSharedPreferences("ayoo_rider_preferences", Context.MODE_PRIVATE)
+            val mode = prefs.getString("default_navigation_mode_v3", null)
+                ?: prefs.getString("default_navigation_mode_v2", "ask") ?: "ask"
+            when (mode) {
+                "google" -> if (!openGoogleMapsNavigation(context, lat, lng, address))
+                    Toast.makeText(context, "Google Maps could not open.", Toast.LENGTH_SHORT).show()
+                "waze" -> if (!openWazeNavigation(context, lat, lng, address))
+                    Toast.makeText(context, "Waze could not open.", Toast.LENGTH_SHORT).show()
+                else -> chooser = NavigationTarget(title, title, address, lat, lng)
             }
         }
     }
