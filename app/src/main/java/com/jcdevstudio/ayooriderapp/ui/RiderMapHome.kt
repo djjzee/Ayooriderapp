@@ -97,12 +97,6 @@ import com.jcdevstudio.ayooriderapp.data.session.RiderSessionManager
 import com.jcdevstudio.ayooriderapp.ui.theme.AyooTheme
 import com.jcdevstudio.ayooriderapp.model.RiderDashboard
 import com.jcdevstudio.ayooriderapp.model.RiderOrder
-import com.google.android.libraries.navigation.NavigationApi
-import com.google.android.libraries.navigation.NavigationView
-import com.google.android.libraries.navigation.Navigator
-import com.google.android.libraries.navigation.RoutingOptions
-import com.google.android.libraries.navigation.CustomRoutesOptions
-import com.google.android.libraries.navigation.Waypoint
 import com.jcdevstudio.ayooriderapp.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -141,8 +135,9 @@ internal fun RiderMapHomeScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val activity = remember(context) { context.findActivity() }
-    val navigationView = remember {
-        NavigationView(context).apply {
+    // Regular Google Maps SDK map loads are free; navigation is launched externally.
+    val homeMapView = remember {
+        MapView(context).apply {
             onCreate(Bundle())
             onStart()
             onResume()
@@ -150,7 +145,6 @@ internal fun RiderMapHomeScreen(
     }
     var map by remember { mutableStateOf<GoogleMap?>(null) }
     var riderLocationMarker by remember { mutableStateOf<Marker?>(null) }
-    var homeNavigator by remember { mutableStateOf<Navigator?>(null) }
     var guidanceActive by remember { mutableStateOf(false) }
     var guidanceStarting by remember { mutableStateOf(false) }
     var headingUpEnabled by remember { mutableStateOf(false) }
@@ -229,13 +223,11 @@ internal fun RiderMapHomeScreen(
         }
     }
 
-    DisposableEffect(navigationView) {
+    DisposableEffect(homeMapView) {
         onDispose {
-            homeNavigator?.stopGuidance()
-            homeNavigator?.clearDestinations()
-            navigationView.onPause()
-            navigationView.onStop()
-            navigationView.onDestroy()
+            homeMapView.onPause()
+            homeMapView.onStop()
+            homeMapView.onDestroy()
         }
     }
 
@@ -311,98 +303,17 @@ internal fun RiderMapHomeScreen(
         if (!opened) Toast.makeText(context, if (useWaze) "Waze is not installed." else "Google Maps is not installed.", Toast.LENGTH_SHORT).show()
     }
 
+    // Google Maps / Waze calculate the navigation route in their own apps.
+    // AYOO does NOT call the chargeable Google Navigation SDK or Routes API.
     fun stopHomeGuidance() {
-        homeNavigator?.stopGuidance()
-        homeNavigator?.clearDestinations()
         guidanceStarting = false
         guidanceActive = false
-    }
-
-    fun startHomeGuidance(order: RiderOrder) {
-        val hostActivity = activity
-        if (hostActivity == null) {
-            error = "Turn-by-turn navigation is unavailable on this screen."
-            return
-        }
-        val toPickup = order.status == "rider_assigned"
-        val latitude = if (toPickup) order.store.latitude else order.deliveryLatitude
-        val longitude = if (toPickup) order.store.longitude else order.deliveryLongitude
-        val title = if (toPickup) "Pickup: ${order.store.name}" else "Drop-off: ${order.customer.name.ifBlank { "Customer" }}"
-        if (latitude == null || longitude == null) {
-            error = "Destination location is unavailable."
-            return
-        }
-
-        guidanceStarting = true
-        routePoints = emptyList()
-        map?.clear()
-        riderLocationMarker = null
-        error = null
-        scope.launch {
-        val sharedRoute = runCatching { RiderApiClient.loadSyncedLiveRoute(session.token!!, "order", order.id) }.getOrNull()
-        NavigationApi.getNavigator(hostActivity, object : NavigationApi.NavigatorListener {
-            override fun onNavigatorReady(navigator: Navigator) {
-                homeNavigator = navigator
-                navigator.setTaskRemovedBehavior(Navigator.TaskRemovedBehavior.QUIT_SERVICE)
-                navigationView.getMapAsync { ready ->
-                    map = ready
-                    ready.clear()
-                    ready.uiSettings.isMapToolbarEnabled = false
-                    ready.uiSettings.isCompassEnabled = false
-                    configureLightweight2DMap(ready)
-                    ready.followMyLocation(GoogleMap.CameraPerspective.TILTED)
-                    runCatching { ready.isMyLocationEnabled = false }
-                    riderLocationMarker?.remove()
-                    riderLocationMarker = null
-                }
-                val waypoint = Waypoint.builder()
-                    .setLatLng(latitude, longitude)
-                    .setTitle(title)
-                    .setVehicleStopover(true)
-                    .build()
-                val routeRequest = if (!sharedRoute?.routeToken.isNullOrBlank()) {
-                    val custom = CustomRoutesOptions.builder()
-                        .setRouteToken(sharedRoute!!.routeToken!!)
-                        .setTravelMode(CustomRoutesOptions.TravelMode.TWO_WHEELER)
-                        .build()
-                    navigator.setDestinations(listOf(waypoint), custom)
-                } else {
-                    val routing = RoutingOptions().apply { travelMode(RoutingOptions.TravelMode.TWO_WHEELER) }
-                    navigator.setDestination(waypoint, routing)
-                }
-                routeRequest.setOnResultListener { routeStatus ->
-                    if (routeStatus == Navigator.RouteStatus.OK) {
-                        navigator.setAudioGuidance(Navigator.AudioGuidance.VOICE_ALERTS_AND_GUIDANCE)
-                        navigator.startGuidance()
-                        guidanceActive = true
-                        guidanceStarting = false
-                        sheetExpanded = false
-                    } else {
-                        guidanceStarting = false
-                        error = "Unable to start navigation: ${routeStatus.name.replace('_', ' ').lowercase()}."
-                    }
-                }
-            }
-
-            override fun onError(errorCode: Int) {
-                guidanceStarting = false
-                error = when (errorCode) {
-                    NavigationApi.ErrorCode.NOT_AUTHORIZED -> "Navigation API key is not authorized for this Rider app."
-                    NavigationApi.ErrorCode.TERMS_NOT_ACCEPTED -> "Accept Google Navigation terms to continue."
-                    NavigationApi.ErrorCode.NETWORK_ERROR -> "Navigation needs an internet connection."
-                    NavigationApi.ErrorCode.LOCATION_PERMISSION_MISSING -> "Location permission is required."
-                    else -> "Navigation could not start (error $errorCode)."
-                }
-            }
-        })
-        }
     }
 
     fun openDefaultNavigation(order: RiderOrder) {
         when (defaultNavigation) {
             "waze" -> navigateTo(order, true)
-            "google" -> navigateTo(order, false)
-            else -> startHomeGuidance(order)
+            else -> navigateTo(order, false) // Includes historic "inapp" preference.
         }
     }
 
@@ -458,7 +369,7 @@ internal fun RiderMapHomeScreen(
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         AndroidView(
             factory = {
-                navigationView.apply {
+                homeMapView.apply {
                     getMapAsync { ready ->
                         map = ready
                         configureLightweight2DMap(ready)
