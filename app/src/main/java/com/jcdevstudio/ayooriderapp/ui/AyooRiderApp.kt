@@ -2701,7 +2701,6 @@ private fun DeliveryCard(
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text("Earn ${peso(order.riderEarning)}", fontWeight = FontWeight.Black, color = AyooGreen, fontSize = 17.sp)
-                    if (order.tipAmount > 0) Text("+ ${peso(order.tipAmount)} tip", color = AyooPink, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
             }
             HorizontalDivider()
