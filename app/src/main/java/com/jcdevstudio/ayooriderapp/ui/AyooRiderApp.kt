@@ -1022,8 +1022,7 @@ private fun RiderMain(
                     onOpenJobs = { tab = RiderTab.AVAILABLE },
                     onOpenNotifications = { showNotifications = true },
                     darkMode = darkMode,
-                    autoAcceptEnabled = autoAcceptEnabled,
-                    defaultNavigation = defaultNavigation
+                    autoAcceptEnabled = autoAcceptEnabled
                 )
                 RiderTab.AVAILABLE -> AvailableOrdersScreen(session, refreshTick, locationSync) {
                     refreshTick++
@@ -2808,12 +2807,15 @@ private fun ReadyPickupCompactCard(order: RiderOrder, accepting: Boolean, onDeta
 }
 
 @Composable
-private fun ReadyPickupRouteLine(color: Color, title: String, address: String, distance: String) {
+private fun ReadyPickupRouteLine(color: Color, title: String, address: String, distance: String, onNavigate: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Box(Modifier.padding(top = 5.dp).size(10.dp).clip(CircleShape).background(color))
         Column(Modifier.padding(start = 8.dp).weight(1f)) {
             Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(address, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(address + if(onNavigate!=null) "  ↗" else "", color = if(onNavigate!=null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if(onNavigate!=null) FontWeight.SemiBold else FontWeight.Normal,
+                    modifier = if(onNavigate!=null) Modifier.clickable(onClick=onNavigate) else Modifier,
+                    fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Text(distance, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp))
     }
@@ -2821,6 +2823,7 @@ private fun ReadyPickupRouteLine(color: Color, title: String, address: String, d
 
 @Composable
 private fun ReadyPickupDetailsDialog(order: RiderOrder, loading: Boolean, onDismiss: () -> Unit, onViewMap: () -> Unit, onAccept: () -> Unit) {
+    val navigateAddress = rememberRiderAddressNavigation()
     AlertDialog(
         onDismissRequest = { if (!loading) onDismiss() },
         shape = RoundedCornerShape(22.dp),
@@ -2832,8 +2835,10 @@ private fun ReadyPickupDetailsDialog(order: RiderOrder, loading: Boolean, onDism
         },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ReadyPickupRouteLine(AyooPinkDeep, order.store.name, order.store.address.ifBlank { "Store address not set" }, "${formatCompactKm(order.riderToStoreKm)} from you")
-                ReadyPickupRouteLine(AyooPurple, order.customer.name.ifBlank { "Customer" }, order.deliveryAddress, "${formatCompactKm(order.storeToCustomerKm)} from pickup")
+                ReadyPickupRouteLine(AyooPinkDeep, order.store.name, order.store.address.ifBlank { "Store address not set" }, "${formatCompactKm(order.riderToStoreKm)} from you",
+                    onNavigate = { navigateAddress("Pickup: ${order.store.name}", order.store.address, order.store.latitude, order.store.longitude) })
+                ReadyPickupRouteLine(AyooPurple, order.customer.name.ifBlank { "Customer" }, order.deliveryAddress, "${formatCompactKm(order.storeToCustomerKm)} from pickup",
+                    onNavigate = { navigateAddress("Deliver to customer", order.deliveryAddress, order.deliveryLatitude, order.deliveryLongitude) })
                 Surface(color = if (order.paymentMethod == "cod") AyooTheme.colors.warningSurface else AyooTheme.colors.successSurface, shape = RoundedCornerShape(12.dp)) {
                     Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column { Text(if (order.paymentMethod == "cod") "CASH ON DELIVERY" else "PAID ORDER", fontSize = 10.sp, fontWeight = FontWeight.Black); Text(if (order.paymentMethod == "cod") "Collect from customer" else "No cash collection", color = AyooMuted, fontSize = 10.sp) }
