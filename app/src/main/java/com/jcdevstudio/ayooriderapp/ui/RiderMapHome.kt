@@ -129,10 +129,10 @@ internal fun RiderMapHomeScreen(
     onOpenJobs: () -> Unit,
     onOpenNotifications: () -> Unit,
     darkMode: Boolean,
-    autoAcceptEnabled: Boolean,
-    defaultNavigation: String
+    autoAcceptEnabled: Boolean
 ) {
     val context = LocalContext.current
+    val navigateAddress = rememberRiderAddressNavigation()
     val scope = rememberCoroutineScope()
     val activity = remember(context) { context.findActivity() }
     // Regular Google Maps SDK map loads are free; navigation is launched externally.
@@ -294,27 +294,17 @@ internal fun RiderMapHomeScreen(
         }
     }
 
-    fun navigateTo(order: RiderOrder, useWaze: Boolean) {
-        val toPickup = order.status == "rider_assigned"
-        val lat = if (toPickup) order.store.latitude else order.deliveryLatitude
-        val lng = if (toPickup) order.store.longitude else order.deliveryLongitude
-        val address = if (toPickup) order.store.address else order.deliveryAddress
-        val opened = if (useWaze) openRiderWaze(context, lat, lng, address) else openRiderGoogleMaps(context, lat, lng, address)
-        if (!opened) Toast.makeText(context, if (useWaze) "Waze is not installed." else "Google Maps is not installed.", Toast.LENGTH_SHORT).show()
-    }
-
-    // Google Maps / Waze calculate the navigation route in their own apps.
-    // AYOO does NOT call the chargeable Google Navigation SDK or Routes API.
-    fun stopHomeGuidance() {
-        guidanceStarting = false
-        guidanceActive = false
-    }
-
+    // All navigation leaves AYOO Rider and opens an external map application.
     fun openDefaultNavigation(order: RiderOrder) {
-        when (defaultNavigation) {
-            "waze" -> navigateTo(order, true)
-            else -> navigateTo(order, false) // Includes historic "inapp" preference.
-        }
+        val pickupTarget = order.status == "rider_assigned"
+        val lat = if (pickupTarget) order.store.latitude else order.deliveryLatitude
+        val lng = if (pickupTarget) order.store.longitude else order.deliveryLongitude
+        val address = if (pickupTarget) order.store.address else order.deliveryAddress
+        navigateAddress(if (pickupTarget) "Navigate to pickup" else "Navigate to customer", address, lat, lng)
+    }
+    fun stopHomeGuidance() {
+        guidanceStarting=false
+        guidanceActive=false
     }
 
     fun goOnlineAfterIdentityVerification() {
@@ -521,6 +511,8 @@ internal fun RiderMapHomeScreen(
                         navigationActive = guidanceActive,
                         navigationStarting = guidanceStarting,
                         onChooseNavigation = { activeOrder?.let(::openDefaultNavigation) },
+                        onNavigatePickup = { activeOrder?.let { navigateAddress("Pickup: ${it.store.name}", it.store.address, it.store.latitude, it.store.longitude) } },
+                        onNavigateDelivery = { activeOrder?.let { navigateAddress("Deliver to customer", it.deliveryAddress, it.deliveryLatitude, it.deliveryLongitude) } },
                         onEndNavigation = { stopHomeGuidance() },
                         onCancel = { showCancelDialog = true },
                         onAction = {
@@ -765,6 +757,8 @@ private fun ActiveFoodDeliveryPanel(
     navigationActive: Boolean,
     navigationStarting: Boolean,
     onChooseNavigation: () -> Unit,
+    onNavigatePickup: () -> Unit,
+    onNavigateDelivery: () -> Unit,
     onEndNavigation: () -> Unit,
     onCancel: () -> Unit,
     onAction: () -> Unit
@@ -780,14 +774,16 @@ private fun ActiveFoodDeliveryPanel(
             label = "Pickup",
             title = order.store.name,
             address = order.store.address,
-            distance = "${formatRouteKm(order.riderToStoreKm)} from you"
+            distance = "${formatRouteKm(order.riderToStoreKm)} from you",
+            onNavigate = onNavigatePickup
         )
         RiderActiveRouteRow(
             color = RiderPurple,
             label = "Drop-off",
             title = order.customer.name.ifBlank { "Customer" },
             address = order.deliveryAddress,
-            distance = "${formatRouteKm(order.storeToCustomerKm)} from pickup"
+            distance = "${formatRouteKm(order.storeToCustomerKm)} from pickup",
+            onNavigate = onNavigateDelivery
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             RiderCircleAction(
@@ -861,7 +857,7 @@ private fun RiderCircleAction(
 }
 
 @Composable
-private fun RiderActiveRouteRow(color: Color, label: String, title: String, address: String, distance: String) {
+private fun RiderActiveRouteRow(color: Color, label: String, title: String, address: String, distance: String, onNavigate: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Box(Modifier.padding(top = 6.dp).size(13.dp).clip(CircleShape).background(color))
         Column(Modifier.padding(start = 10.dp).weight(1f)) {
@@ -870,7 +866,10 @@ private fun RiderActiveRouteRow(color: Color, label: String, title: String, addr
                 Text(distance, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold, fontSize = 12.sp)
             }
             Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Black, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(address, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(address + if(onNavigate!=null) "  ↗" else "", color = if(onNavigate!=null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = if(onNavigate!=null) FontWeight.SemiBold else FontWeight.Normal,
+                modifier = if(onNavigate!=null) Modifier.clickable(onClick=onNavigate) else Modifier,
+                fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -885,6 +884,7 @@ private fun RiderDispatchOfferPreview(
     onAccept: () -> Unit
 ) {
     val context = LocalContext.current
+    val navigateAddress = rememberRiderAddressNavigation()
     val booking = offer.booking
     val darkMap = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val density = LocalDensity.current
@@ -957,8 +957,10 @@ private fun RiderDispatchOfferPreview(
                 ) {
                     offer.sharedTripSummary?.let { Text(it, color=MaterialTheme.colorScheme.primary, fontWeight=FontWeight.Bold, fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis) }
                     Text("${booking.serviceLabel} • ${formatRouteKm(booking.totalRouteKm)} total",color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=13.sp,fontWeight=FontWeight.SemiBold)
-                    RiderCompactRouteRow(RiderPinkDeep,booking.pickupName,booking.pickupAddress,formatRouteKm(booking.riderToPickupKm))
-                    RiderCompactRouteRow(RiderPurple,booking.dropoffName.ifBlank{"Customer"},booking.dropoffAddress,formatRouteKm(booking.pickupToDropoffKm))
+                    RiderCompactRouteRow(RiderPinkDeep,booking.pickupName,booking.pickupAddress,formatRouteKm(booking.riderToPickupKm),
+                            onNavigate = { navigateAddress("Pickup: ${booking.pickupName}",booking.pickupAddress,booking.pickupLatitude,booking.pickupLongitude) })
+                    RiderCompactRouteRow(RiderPurple,booking.dropoffName.ifBlank{"Customer"},booking.dropoffAddress,formatRouteKm(booking.pickupToDropoffKm),
+                            onNavigate = { navigateAddress("Deliver to customer",booking.dropoffAddress,booking.dropoffLatitude,booking.dropoffLongitude) })
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
                         Text("You earn",color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=14.sp)
                         Text(pesoMap(booking.riderEarning),color=RiderPinkDeep,fontWeight=FontWeight.Black,fontSize=18.sp)
@@ -1054,6 +1056,7 @@ internal fun RiderJobMapPreview(
     onAccept: () -> Unit
 ) {
     val context = LocalContext.current
+    val navigateAddress = rememberRiderAddressNavigation()
     val darkMap = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val density = LocalDensity.current
     val mapBottomPadding = with(density) { 275.dp.roundToPx() }
@@ -1107,8 +1110,10 @@ internal fun RiderJobMapPreview(
             Surface(modifier = Modifier.align(Alignment.BottomCenter).padding(start = 7.dp, end = 7.dp, bottom = bookingSheetBottomGap).fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface, shadowElevation = 18.dp) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Food delivery • ${formatRouteKm(order.totalRouteKm)} total", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    RiderCompactRouteRow(RiderPinkDeep, order.store.name, order.store.address, formatRouteKm(order.riderToStoreKm))
-                    RiderCompactRouteRow(RiderPurple, order.customer.name.ifBlank { "Customer" }, order.deliveryAddress, formatRouteKm(order.storeToCustomerKm))
+                    RiderCompactRouteRow(RiderPinkDeep, order.store.name, order.store.address, formatRouteKm(order.riderToStoreKm),
+                        onNavigate = { navigateAddress("Pickup: ${order.store.name}",order.store.address,order.store.latitude,order.store.longitude) })
+                    RiderCompactRouteRow(RiderPurple, order.customer.name.ifBlank { "Customer" }, order.deliveryAddress, formatRouteKm(order.storeToCustomerKm),
+                        onNavigate = { navigateAddress("Deliver to customer",order.deliveryAddress,order.deliveryLatitude,order.deliveryLongitude) })
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         if(order.statusLabel.startsWith("Additional delivery")) Text(order.statusLabel, color=MaterialTheme.colorScheme.primary, fontWeight=FontWeight.Bold, fontSize=12.sp)
                         Text("You earn", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
@@ -1125,12 +1130,15 @@ internal fun RiderJobMapPreview(
 }
 
 @Composable
-private fun RiderCompactRouteRow(color: Color, title: String, address: String, distance: String) {
+private fun RiderCompactRouteRow(color: Color, title: String, address: String, distance: String, onNavigate: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(12.dp).clip(CircleShape).background(color))
         Column(Modifier.padding(horizontal = 8.dp).weight(1f)) {
             Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Black, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(address, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(address + if(onNavigate!=null) "  ↗" else "", color = if(onNavigate!=null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = if(onNavigate!=null) FontWeight.SemiBold else FontWeight.Normal,
+                modifier=if(onNavigate!=null) Modifier.clickable(onClick=onNavigate) else Modifier,
+                fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Text(distance, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
     }
