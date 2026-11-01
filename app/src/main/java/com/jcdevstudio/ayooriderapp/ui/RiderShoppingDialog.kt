@@ -98,7 +98,20 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
                                 },
                                 onUnableToCollect={
                                     act("report_shortfall") {
-                                        error="Shortfall reported to AYOO Finance. No cash was marked received and no unauthorized wallet debt was created. Contact AYOO support to resolve this order."
+                                        val credit=data?.optJSONObject("customer_credit")
+                                        error=if(credit?.optString("state") in listOf("offered","approved"))
+                                            "Customer Credit offer sent. Ask the customer to open AYOO Pay and accept the exact amount, then complete with credit."
+                                        else "Shortfall reported to AYOO Finance. No cash or customer debt was fabricated."
+                                    }
+                                },
+                                onCompleteWithCredit={
+                                    scope.launch {
+                                        busy=true
+                                        runCatching {
+                                            RiderApiClient.updateOrderStatus(token,orderId,"delivered",customerCredit=true)
+                                        }.onSuccess{onClose()}
+                                         .onFailure{error=cleanShoppingMessage(it.message)}
+                                        busy=false
                                     }
                                 })
                         }
@@ -200,7 +213,7 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
     }
 }
 
-@Composable private fun ProofPage(token:String,orderId:Long,s:JSONObject,device:String,busy:Boolean,onRefresh:()->Unit,onComplete:(Long)->Unit,onUnableToCollect:()->Unit) {
+@Composable private fun ProofPage(token:String,orderId:Long,s:JSONObject,device:String,busy:Boolean,onRefresh:()->Unit,onComplete:(Long)->Unit,onUnableToCollect:()->Unit,onCompleteWithCredit:()->Unit) {
     val proofs=s.optJSONArray("proofs")
     fun has(kind:String):Boolean {
         if(proofs!=null)for(i in 0 until proofs.length())
@@ -217,6 +230,11 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
     val paymentMethod=s.optString("payment_method","")
     val isOriginallyPrepaid=paymentMethod!="cod" && prepaid>0
     val walletNeedsAdjustment=paymentMethod=="wallet" && customerCollect>0
+    val credit=s.optJSONObject("customer_credit")
+    val creditState=credit?.optString("state").orEmpty()
+    val creditMatches=credit?.optLong("amount_cents")==customerCollect
+    val creditApproved=creditState=="approved" && creditMatches
+    val creditPending=creditState=="offered" && creditMatches
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)){
             SecurePabiliPanel(token,orderId,s,device,SecurePabiliSection.PROOF,onRefresh)
@@ -248,11 +266,25 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
                     Text("Never mark cash as received unless the customer actually paid.",
                         color=MaterialTheme.colorScheme.onSurfaceVariant,
                         style=MaterialTheme.typography.bodySmall)
-                    OutlinedButton(
-                        onClick=onUnableToCollect,
-                        enabled=!busy && has("dropoff_package"),
-                        modifier=Modifier.fillMaxWidth()
-                    ){ Text("Customer cannot pay — report to AYOO") }
+                    if(creditApproved){
+                        Button(
+                            onClick=onCompleteWithCredit,
+                            enabled=!busy && has("dropoff_package"),
+                            modifier=Modifier.fillMaxWidth()
+                        ) { Text("COMPLETE DELIVERY WITH CUSTOMER CREDIT · ${peso(customerCollect)}") }
+                        Text("The customer approved repayment from a future AYOO Pay top-up. Do NOT collect cash or charge the rider.",
+                            color=MaterialTheme.colorScheme.onSurfaceVariant,
+                            style=MaterialTheme.typography.bodySmall)
+                    } else if(creditPending) {
+                        Text("Customer Credit offer sent. Waiting for CUSTOMER approval in AYOO Pay. Tap refresh to check.",
+                            color=MaterialTheme.colorScheme.secondary,fontWeight=FontWeight.SemiBold)
+                    } else {
+                        OutlinedButton(
+                            onClick=onUnableToCollect,
+                            enabled=!busy && has("dropoff_package"),
+                            modifier=Modifier.fillMaxWidth()
+                        ){ Text("Customer cannot pay — request Customer Credit") }
+                    }
                     Text("Reporting does not create a negative wallet balance or mark delivery fully paid. AYOO Finance must resolve the amount.",
                         style=MaterialTheme.typography.bodySmall,
                         color=MaterialTheme.colorScheme.onSurfaceVariant)
