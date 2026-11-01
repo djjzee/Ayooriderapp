@@ -86,10 +86,21 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
                                 act("cashier_total",JSONObject().put("cashier_total",amount)){act("prepare_purchase"){ready()}}
                             })
                             ShopPage.RESULT -> PaymentResultPage(s)
-                            ShopPage.PROOF -> ProofPage(token,orderId,s,device,busy,onRefresh={scope.launch{refresh()}},onComplete={codDueCents->
-                                if(deliveryStage)scope.launch {busy=true;runCatching{RiderApiClient.updateOrderStatus(token,orderId,"delivered",codDueCents.takeIf{it>0}?.div(100.0))}.onSuccess{onClose()}.onFailure{error=cleanShoppingMessage(it.message)};busy=false}
-                                else act("complete_purchase"){onClose()}
-                            })
+                            ShopPage.PROOF -> ProofPage(token,orderId,s,device,busy,onRefresh={scope.launch{refresh()}},
+                                onComplete={amountCents->
+                                    if(deliveryStage)scope.launch {
+                                        busy=true
+                                        runCatching { RiderApiClient.updateOrderStatus(token,orderId,"delivered",amountCents.takeIf{it>0}?.div(100.0)) }
+                                            .onSuccess { onClose() }
+                                            .onFailure { error=cleanShoppingMessage(it.message) }
+                                        busy=false
+                                    } else act("complete_purchase"){onClose()}
+                                },
+                                onUnableToCollect={
+                                    act("report_shortfall") {
+                                        error="Shortfall reported to AYOO Finance. No cash was marked received and no unauthorized wallet debt was created. Contact AYOO support to resolve this order."
+                                    }
+                                })
                         }
                     }
                     if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -189,7 +200,7 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
     }
 }
 
-@Composable private fun ProofPage(token:String,orderId:Long,s:JSONObject,device:String,busy:Boolean,onRefresh:()->Unit,onComplete:(Long)->Unit) {
+@Composable private fun ProofPage(token:String,orderId:Long,s:JSONObject,device:String,busy:Boolean,onRefresh:()->Unit,onComplete:(Long)->Unit,onUnableToCollect:()->Unit) {
     val proofs=s.optJSONArray("proofs")
     fun has(kind:String):Boolean {
         if(proofs!=null)for(i in 0 until proofs.length())
@@ -205,6 +216,7 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
     val customerCollect=maxOf(0,final-prepaid)
     val paymentMethod=s.optString("payment_method","")
     val isOriginallyPrepaid=paymentMethod!="cod" && prepaid>0
+    val walletNeedsAdjustment=paymentMethod=="wallet" && customerCollect>0
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)){
             SecurePabiliPanel(token,orderId,s,device,SecurePabiliSection.PROOF,onRefresh)
@@ -215,7 +227,8 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
                     Text("Customer Collect: ${peso(customerCollect)}",fontWeight=FontWeight.Bold,
                         color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.titleLarge)
                     Text(
-                        if(isOriginallyPrepaid)"Original online payment is recorded. Collect only this remaining store-receipt difference."
+                        if(walletNeedsAdjustment)"AYOO Pay adjustment pending. Ask the customer to complete an authorized AYOO Pay adjustment; do not collect cash."
+                        else if(isOriginallyPrepaid)"Original online payment is recorded. Collect only this remaining store-receipt difference."
                         else "Collect the exact amount from the customer.",
                         color=MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -224,7 +237,7 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
                 }
                 Button(
                     onClick={onComplete(customerCollect)},
-                    enabled=!busy && (if(deliveryStage)has("dropoff_package") else has("receipt")&&has("pickup_items")),
+                    enabled=!busy && !walletNeedsAdjustment && (if(deliveryStage)has("dropoff_package") else has("receipt")&&has("pickup_items")),
                     modifier=Modifier.fillMaxWidth().height(52.dp)
                 ){
                     Text(if(!deliveryStage)"Confirm Goods & Start Delivery"
@@ -232,9 +245,17 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
                         else "Complete Delivery")
                 }
                 if(deliveryStage && customerCollect>0){
-                    Text("Only tap Confirm Cash Received after the customer actually hands over the full amount. Never mark unpaid cash as received.",
+                    Text("Never mark cash as received unless the customer actually paid.",
                         color=MaterialTheme.colorScheme.onSurfaceVariant,
                         style=MaterialTheme.typography.bodySmall)
+                    OutlinedButton(
+                        onClick=onUnableToCollect,
+                        enabled=!busy && has("dropoff_package"),
+                        modifier=Modifier.fillMaxWidth()
+                    ){ Text("Customer cannot pay — report to AYOO") }
+                    Text("Reporting does not create a negative wallet balance or mark delivery fully paid. AYOO Finance must resolve the amount.",
+                        style=MaterialTheme.typography.bodySmall,
+                        color=MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
