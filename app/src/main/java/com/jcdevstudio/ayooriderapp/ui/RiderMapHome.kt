@@ -1161,9 +1161,9 @@ private suspend fun loadRiderRoadRoute(start: LatLng, end: LatLng): List<LatLng>
 
 private fun openRiderGoogleMaps(context: Context, latitude: Double?, longitude: Double?, address: String): Boolean {
     val destination = if (latitude != null && longitude != null) "$latitude,$longitude" else Uri.encode(address)
-    val native=runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$destination&mode=d")).setPackage("com.google.android.apps.maps"));true }.getOrDefault(false)
+    val native=runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$destination&mode=l")).setPackage("com.google.android.apps.maps"));true }.getOrDefault(false)
     if(native)return true
-    val web=if(latitude!=null&&longitude!=null)Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$latitude,$longitude&travelmode=driving") else Uri.parse("https://www.google.com/maps/dir/?api=1&destination=${Uri.encode(address)}&travelmode=driving")
+    val web=if(latitude!=null&&longitude!=null)Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$latitude,$longitude&travelmode=two-wheeler&dir_action=navigate") else Uri.parse("https://www.google.com/maps/dir/?api=1&destination=${Uri.encode(address)}&travelmode=two-wheeler&dir_action=navigate")
     return runCatching{context.startActivity(Intent(Intent.ACTION_VIEW,web));true}.getOrDefault(false)
 }
 
