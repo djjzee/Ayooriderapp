@@ -35,8 +35,8 @@ android {
         applicationId = "com.jcdevstudio.ayooriderapp.ui"
         minSdk = 24
         targetSdk = 36
-        versionCode = 23
-        versionName = "1.19"
+        versionCode = 24
+        versionName = "1.20"
         buildConfigField("String", "GOOGLE_OAUTH_WEB_CLIENT_ID", "\"$ayooGoogleWebClientId\"")
         manifestPlaceholders["GOOGLE_MAPS_API_KEY"] = ayooGoogleMapsApiKey
         buildConfigField("String", "GOOGLE_MAPS_API_KEY", "\"$ayooGoogleMapsApiKey\"")
