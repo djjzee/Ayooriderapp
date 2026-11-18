@@ -146,6 +146,7 @@ internal fun RiderMapHomeScreen(
     val homeMapView = remember { createRiderFreeMapView(context) }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var homeStyleLoaded by remember { mutableStateOf(false) }
+    var fallbackStyleAttempted by remember { mutableStateOf(false) }
     var riderLocationMarker by remember { mutableStateOf<Marker?>(null) }
     var guidanceActive by remember { mutableStateOf(false) }
     var guidanceStarting by remember { mutableStateOf(false) }
@@ -226,6 +227,22 @@ internal fun RiderMapHomeScreen(
     }
 
     RiderFreeMapLifecycle(homeMapView)
+    DisposableEffect(homeMapView, map, darkMode) {
+        // A temporary dark-style failure should not leave the whole rider map blank.
+        val onFailure = MapView.OnDidFailLoadingMapListener { message ->
+            Log.w("AYOO-RiderMap", "MapLibre style/tiles failed: $message")
+            val ready = map
+            if (darkMode && ready != null && !fallbackStyleAttempted) {
+                fallbackStyleAttempted = true
+                homeStyleLoaded = false
+                ready.setStyle("https://tiles.openfreemap.org/styles/fiord") {
+                    homeStyleLoaded = true
+                }
+            }
+        }
+        homeMapView.addOnDidFailLoadingMapListener(onFailure)
+        onDispose { homeMapView.removeOnDidFailLoadingMapListener(onFailure) }
+    }
 
     val status = dashboard?.rider?.onlineStatus ?: session.rider()?.onlineStatus ?: "offline"
     val isOnline = status == "online" || status == "busy"
@@ -236,6 +253,7 @@ internal fun RiderMapHomeScreen(
     val target = activeOrder?.let { order -> if (order.status == "rider_assigned") pickup else dropoff }
 
     LaunchedEffect(map, darkMode) {
+        fallbackStyleAttempted = false
         homeStyleLoaded = false
         map?.let { ready ->
             configureLightweight2DMap(ready)
