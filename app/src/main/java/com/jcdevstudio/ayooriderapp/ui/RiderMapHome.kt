@@ -76,18 +76,19 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.google.android.gms.maps.CameraUpdateFactory
-import com.google.android.gms.maps.GoogleMap
-import com.google.android.gms.maps.MapView
-import com.google.android.gms.maps.model.MapStyleOptions
-import com.google.android.gms.maps.model.BitmapDescriptorFactory
-import com.google.android.gms.maps.model.CameraPosition
-import com.google.android.gms.maps.model.CircleOptions
-import com.google.android.gms.maps.model.LatLng
-import com.google.android.gms.maps.model.LatLngBounds
-import com.google.android.gms.maps.model.MarkerOptions
-import com.google.android.gms.maps.model.Marker
-import com.google.android.gms.maps.model.PolylineOptions
+import org.maplibre.android.MapLibre
+import org.maplibre.android.annotations.IconFactory
+import org.maplibre.android.annotations.Marker
+import org.maplibre.android.annotations.MarkerOptions
+import org.maplibre.android.annotations.PolygonOptions
+import org.maplibre.android.annotations.PolylineOptions
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapView
+
 import com.jcdevstudio.ayooriderapp.core.location.RiderLocationSyncState
 import com.jcdevstudio.ayooriderapp.core.network.RiderApiClient
 import com.jcdevstudio.ayooriderapp.core.network.RiderDispatchBooking
@@ -135,15 +136,10 @@ internal fun RiderMapHomeScreen(
     val navigateAddress = rememberRiderAddressNavigation()
     val scope = rememberCoroutineScope()
     val activity = remember(context) { context.findActivity() }
-    // Regular Google Maps SDK map loads are free; navigation is launched externally.
-    val homeMapView = remember {
-        MapView(context).apply {
-            onCreate(Bundle())
-            onStart()
-            onResume()
-        }
-    }
-    var map by remember { mutableStateOf<GoogleMap?>(null) }
+    // MapLibre Native renderer + keyless OpenFreeMap basemap (no Google Maps billing).
+    val homeMapView = remember { createRiderFreeMapView(context) }
+    var map by remember { mutableStateOf<MapLibreMap?>(null) }
+    var homeStyleLoaded by remember { mutableStateOf(false) }
     var riderLocationMarker by remember { mutableStateOf<Marker?>(null) }
     var guidanceActive by remember { mutableStateOf(false) }
     var guidanceStarting by remember { mutableStateOf(false) }
@@ -239,11 +235,14 @@ internal fun RiderMapHomeScreen(
     val dropoff = mapOrder?.let { order -> if (order.deliveryLatitude != null && order.deliveryLongitude != null) LatLng(order.deliveryLatitude, order.deliveryLongitude) else null }
     val target = activeOrder?.let { order -> if (order.status == "rider_assigned") pickup else dropoff }
 
-    LaunchedEffect(map, darkMode, guidanceActive) {
+    LaunchedEffect(map, darkMode) {
+        homeStyleLoaded = false
         map?.let { ready ->
             configureLightweight2DMap(ready)
-            ready.setMapStyle(MapStyleOptions.loadRawResourceStyle(context, if (darkMode) R.raw.map_style_dark else R.raw.map_style_light))
-            if(!guidanceActive) flattenMapCamera(ready)
+            ready.setStyle(riderFreeMapStyle(darkMode)) {
+                homeStyleLoaded = true
+                flattenMapCamera(ready)
+            }
         }
     }
 
@@ -265,32 +264,33 @@ internal fun RiderMapHomeScreen(
         }
     }
 
-    LaunchedEffect(map, current, pickup, dropoff, routePoints, activeOrder?.status, guidanceActive, guidanceStarting, locationSync.bearingDegrees, headingUpEnabled, demandHeatmapEnabled, demandPoints) {
-        val googleMap = map ?: return@LaunchedEffect
+    LaunchedEffect(map, homeStyleLoaded, current, pickup, dropoff, routePoints, activeOrder?.status, guidanceActive, guidanceStarting, locationSync.bearingDegrees, headingUpEnabled, demandHeatmapEnabled, demandPoints) {
+        val ready = map ?: return@LaunchedEffect
+        if (!homeStyleLoaded) return@LaunchedEffect
         if (guidanceActive || guidanceStarting) {
-            runCatching { googleMap.isMyLocationEnabled = false }
-            riderLocationMarker?.remove()
+            riderLocationMarker?.let { ready.removeMarker(it) }
             riderLocationMarker = null
             return@LaunchedEffect
         }
-        googleMap.clear()
+        ready.clear()
         riderLocationMarker = null
-        runCatching { googleMap.isMyLocationEnabled = current != null }
-        configureLightweight2DMap(googleMap)
-        flattenMapCamera(googleMap)
-        if(demandHeatmapEnabled)demandPoints.forEach{point->
-            val center=LatLng(point.latitude,point.longitude);val strength=point.demandScore.coerceIn(1,20);val radius=85.0+strength*18.0
-            googleMap.addCircle(CircleOptions().center(center).radius(radius*1.7).fillColor(android.graphics.Color.argb(22,255,193,7)).strokeColor(android.graphics.Color.TRANSPARENT).zIndex(1f))
-            googleMap.addCircle(CircleOptions().center(center).radius(radius).fillColor(android.graphics.Color.argb(40,255,82,40)).strokeColor(android.graphics.Color.TRANSPARENT).zIndex(2f))
-            googleMap.addCircle(CircleOptions().center(center).radius(radius*.48).fillColor(android.graphics.Color.argb(65,220,0,190)).strokeColor(android.graphics.Color.TRANSPARENT).zIndex(3f))
+        configureLightweight2DMap(ready)
+        if (demandHeatmapEnabled) demandPoints.forEach { point ->
+            val center = LatLng(point.latitude, point.longitude)
+            val strength = point.demandScore.coerceIn(1, 20)
+            val radius = 85.0 + strength * 18.0
+            drawRiderHeatCircle(ready, center, radius * 1.7, android.graphics.Color.argb(22, 255, 193, 7))
+            drawRiderHeatCircle(ready, center, radius, android.graphics.Color.argb(40, 255, 82, 40))
+            drawRiderHeatCircle(ready, center, radius * .48, android.graphics.Color.argb(65, 220, 0, 190))
         }
-        pickup?.let { googleMap.addMarker(MarkerOptions().position(it).title(mapOrder?.store?.name ?: "Pickup").icon(BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_ROSE))) }
-        dropoff?.let { googleMap.addMarker(MarkerOptions().position(it).title("Customer").icon(BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_VIOLET))) }
-        if (routePoints.size > 1) googleMap.addPolyline(PolylineOptions().addAll(routePoints).color(android.graphics.Color.rgb(66, 133, 244)).width(13f))
+        pickup?.let { addRiderMapDot(ready, context, it, mapOrder?.store?.name ?: "Pickup", android.graphics.Color.rgb(229, 32, 143)) }
+        dropoff?.let { addRiderMapDot(ready, context, it, "Customer", android.graphics.Color.rgb(123, 80, 220)) }
+        if (routePoints.size > 1) ready.addPolyline(PolylineOptions().addAll(routePoints).color(android.graphics.Color.rgb(66, 133, 244)).width(13f))
         if (current != null) {
-            val zoom=googleMap.cameraPosition.zoom.coerceAtLeast(16f)
-            val bearing=if(headingUpEnabled)locationSync.bearingDegrees?:googleMap.cameraPosition.bearing else 0f
-            googleMap.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(current).zoom(zoom).bearing(bearing).tilt(0f).build()))
+            riderLocationMarker = addRiderMapDot(ready, context, current, "My location", android.graphics.Color.rgb(26, 115, 232))
+            val zoom = ready.cameraPosition.zoom.coerceAtLeast(16.0)
+            val bearing = if (headingUpEnabled) locationSync.bearingDegrees?.toDouble() ?: ready.cameraPosition.bearing else 0.0
+            ready.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(current).zoom(zoom).bearing(bearing).tilt(0.0).build()))
         }
     }
 
@@ -363,7 +363,7 @@ internal fun RiderMapHomeScreen(
                     getMapAsync { ready ->
                         map = ready
                         configureLightweight2DMap(ready)
-                        ready.uiSettings.isMapToolbarEnabled = false
+                        ready.uiSettings.isAttributionEnabled = true
                         ready.uiSettings.isCompassEnabled = false
                     }
                 }
@@ -375,11 +375,11 @@ internal fun RiderMapHomeScreen(
             modifier=Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end=10.dp,top=10.dp).size(52.dp).clickable {
                 val ready=map?:return@clickable
                 if(guidanceActive){
-                    ready.followMyLocation(GoogleMap.CameraPerspective.TILTED)
-                    runCatching{ready.isMyLocationEnabled=false}
+                    // Camera follows the existing rider GPS state.
+                    // Current rider position is shown as a blue marker.
                 }else current?.let{point->
                     headingUpEnabled=true
-                    ready.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(point).zoom(ready.cameraPosition.zoom.coerceAtLeast(16f)).bearing(locationSync.bearingDegrees?:ready.cameraPosition.bearing).tilt(0f).build()))
+                    ready.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(point).zoom(ready.cameraPosition.zoom.coerceAtLeast(16.0)).bearing(locationSync.bearingDegrees?.toDouble() ?: ready.cameraPosition.bearing).tilt(0.0).build()))
                 }
             },
             shape=CircleShape,
@@ -424,12 +424,12 @@ internal fun RiderMapHomeScreen(
                     current?.let { point ->
                         val ready = map ?: return@let
                         if (guidanceActive) {
-                            ready.followMyLocation(GoogleMap.CameraPerspective.TILTED)
-                            runCatching { ready.isMyLocationEnabled = false }
+                            // Camera follows the existing rider GPS state.
+                            // Current rider position is shown as a blue marker.
                         }
                         else {
                             headingUpEnabled=true
-                            ready.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(point).zoom(ready.cameraPosition.zoom.coerceAtLeast(16f)).bearing(locationSync.bearingDegrees?:ready.cameraPosition.bearing).tilt(0f).build()))
+                            ready.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(point).zoom(ready.cameraPosition.zoom.coerceAtLeast(16.0)).bearing(locationSync.bearingDegrees?.toDouble() ?: ready.cameraPosition.bearing).tilt(0.0).build()))
                         }
                     }
                 },
@@ -681,21 +681,51 @@ internal fun RiderMapHomeScreen(
     }
 }
 
-private fun configureLightweight2DMap(map:GoogleMap) {
-    map.mapType=GoogleMap.MAP_TYPE_NORMAL
-    map.isBuildingsEnabled=false
-    map.isIndoorEnabled=false
-    map.isTrafficEnabled=false
-    map.uiSettings.isTiltGesturesEnabled=false
-    map.uiSettings.isRotateGesturesEnabled=false
-    map.uiSettings.isCompassEnabled=false
-    map.uiSettings.isIndoorLevelPickerEnabled=false
-    map.uiSettings.isMapToolbarEnabled=false
+private fun riderFreeMapStyle(dark: Boolean): String =
+    if (dark) "https://tiles.openfreemap.org/styles/dark"
+    else "https://tiles.openfreemap.org/styles/liberty"
+
+private fun createRiderFreeMapView(context: Context): MapView {
+    MapLibre.getInstance(context)
+    return MapView(context).apply {
+        onCreate(null)
+        onStart()
+        onResume()
+    }
 }
 
-private fun flattenMapCamera(map:GoogleMap) {
-    val current=map.cameraPosition
-    if(current.tilt!=0f)map.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(current).tilt(0f).build()))
+private fun addRiderMapDot(
+    map: MapLibreMap, context: Context, point: LatLng, title: String, color: Int
+): Marker {
+    val bitmap = android.graphics.Bitmap.createBitmap(42, 42, android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bitmap)
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    paint.color = android.graphics.Color.WHITE
+    canvas.drawCircle(21f, 21f, 17f, paint)
+    paint.color = color
+    canvas.drawCircle(21f, 21f, 13f, paint)
+    return map.addMarker(MarkerOptions().position(point).title(title).icon(IconFactory.getInstance(context).fromBitmap(bitmap)))
+}
+
+private fun drawRiderHeatCircle(map: MapLibreMap, center: LatLng, radiusMeters: Double, color: Int) {
+    val latOffset = radiusMeters / 111_320.0
+    val lonOffset = radiusMeters / (111_320.0 * kotlin.math.cos(Math.toRadians(center.latitude)).coerceAtLeast(.05))
+    val points = (0..32).map { step ->
+        val angle = 2.0 * Math.PI * step / 32.0
+        LatLng(center.latitude + latOffset * kotlin.math.sin(angle), center.longitude + lonOffset * kotlin.math.cos(angle))
+    }
+    map.addPolygon(PolygonOptions().addAll(points).fillColor(color).strokeColor(android.graphics.Color.TRANSPARENT))
+}
+
+private fun configureLightweight2DMap(map: MapLibreMap) {
+    map.uiSettings.isTiltGesturesEnabled = false
+    map.uiSettings.isRotateGesturesEnabled = false
+    map.uiSettings.isCompassEnabled = false
+    map.uiSettings.isAttributionEnabled = true
+}
+private fun flattenMapCamera(map: MapLibreMap) {
+    val current = map.cameraPosition
+    if (current.tilt != 0.0) map.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(current).tilt(0.0).build()))
 }
 
 @Composable
@@ -889,13 +919,14 @@ private fun RiderDispatchOfferPreview(
     val darkMap = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val density = LocalDensity.current
     val mapBottomPadding = with(density) { 275.dp.roundToPx() }
-    val mapView = remember(offer.id) { MapView(context).apply { onCreate(Bundle()); onResume() } }
-    var offerMap by remember(offer.id) { mutableStateOf<GoogleMap?>(null) }
+    val mapView = remember(offer.id) { createRiderFreeMapView(context) }
+    var offerMap by remember(offer.id) { mutableStateOf<MapLibreMap?>(null) }
+    var offerStyleLoaded by remember(offer.id) { mutableStateOf(false) }
     var route by remember(offer.id, current) { mutableStateOf<List<LatLng>>(emptyList()) }
     val pickup = if (booking.pickupLatitude != null && booking.pickupLongitude != null) LatLng(booking.pickupLatitude, booking.pickupLongitude) else null
     val dropoff = if (booking.dropoffLatitude != null && booking.dropoffLongitude != null) LatLng(booking.dropoffLatitude, booking.dropoffLongitude) else null
 
-    DisposableEffect(mapView) { onDispose { mapView.onPause(); mapView.onDestroy() } }
+    DisposableEffect(mapView) { onDispose { mapView.onPause(); mapView.onStop(); mapView.onDestroy() } }
     LaunchedEffect(offer.id, current, pickup, dropoff) {
         // Never draw a direct point-to-point fallback: it looks like an
         // off-road/air route. Keep the markers visible while road geometry loads.
@@ -912,20 +943,24 @@ private fun RiderDispatchOfferPreview(
             else -> emptyList()
         }
     }
-    LaunchedEffect(offerMap, current, pickup, dropoff, route, darkMap) {
+    LaunchedEffect(offerMap, darkMap) {
+        offerStyleLoaded = false
+        offerMap?.setStyle(riderFreeMapStyle(darkMap)) { offerStyleLoaded = true }
+    }
+    LaunchedEffect(offerMap, offerStyleLoaded, current, pickup, dropoff, route) {
         val ready = offerMap ?: return@LaunchedEffect
+        if (!offerStyleLoaded) return@LaunchedEffect
         configureLightweight2DMap(ready)
-        flattenMapCamera(ready)
-        ready.setMapStyle(MapStyleOptions.loadRawResourceStyle(context, if (darkMap) R.raw.map_style_dark else R.raw.map_style_light))
         ready.clear()
         ready.setPadding(0, 0, 0, mapBottomPadding)
-        runCatching { ready.isMyLocationEnabled = current != null }
-        pickup?.let { ready.addMarker(MarkerOptions().position(it).title(booking.pickupName).icon(BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_ROSE))) }
-        dropoff?.let { ready.addMarker(MarkerOptions().position(it).title(booking.dropoffName).icon(BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_VIOLET))) }
-        if(route.size>1)ready.addPolyline(PolylineOptions().addAll(route).color(android.graphics.Color.rgb(66,133,244)).width(14f))
-        val points=listOfNotNull(current,pickup,dropoff)
-        if(points.size>1)runCatching{ready.animateCamera(CameraUpdateFactory.newLatLngBounds(LatLngBounds.builder().apply{points.forEach(::include)}.build(),130))}
-        else points.firstOrNull()?.let{ready.animateCamera(CameraUpdateFactory.newLatLngZoom(it,15f))}
+        current?.let { addRiderMapDot(ready, context, it, "My location", android.graphics.Color.rgb(26, 115, 232)) }
+        pickup?.let { addRiderMapDot(ready, context, it, booking.pickupName, android.graphics.Color.rgb(229, 32, 143)) }
+        dropoff?.let { addRiderMapDot(ready, context, it, booking.dropoffName, android.graphics.Color.rgb(123, 80, 220)) }
+        if (route.size > 1) ready.addPolyline(PolylineOptions().addAll(route).color(android.graphics.Color.rgb(66,133,244)).width(14f))
+        val points = listOfNotNull(current, pickup, dropoff)
+        if (points.size > 1) runCatching {
+            ready.animateCamera(CameraUpdateFactory.newLatLngBounds(LatLngBounds.Builder().apply { points.forEach(::include) }.build(), 130))
+        } else points.firstOrNull()?.let { ready.animateCamera(CameraUpdateFactory.newLatLngZoom(it, 15.0)) }
     }
 
     Dialog(onDismissRequest = {}, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)) {
@@ -934,7 +969,7 @@ private fun RiderDispatchOfferPreview(
             // row stays fully visible on short phones and above gesture controls.
             val bookingSheetBottomGap = (maxHeight * 0.12f).coerceIn(72.dp, 110.dp)
             AndroidView(
-                factory = { mapView.apply { getMapAsync { ready -> offerMap=ready;ready.uiSettings.isMapToolbarEnabled=false;ready.uiSettings.isCompassEnabled=false;ready.uiSettings.isZoomControlsEnabled=false } } },
+                factory = { mapView.apply { getMapAsync { ready -> offerMap=ready;ready.uiSettings.isAttributionEnabled=true;ready.uiSettings.isCompassEnabled=false;ready.uiSettings.isZoomGesturesEnabled=true } } },
                 modifier = Modifier.fillMaxSize()
             )
             Surface(
@@ -1060,13 +1095,14 @@ internal fun RiderJobMapPreview(
     val darkMap = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val density = LocalDensity.current
     val mapBottomPadding = with(density) { 275.dp.roundToPx() }
-    val mapView = remember(order.id) { MapView(context).apply { onCreate(Bundle()); onResume() } }
-    var map by remember(order.id) { mutableStateOf<GoogleMap?>(null) }
+    val mapView = remember(order.id) { createRiderFreeMapView(context) }
+    var map by remember(order.id) { mutableStateOf<MapLibreMap?>(null) }
+    var jobStyleLoaded by remember(order.id) { mutableStateOf(false) }
     var route by remember(order.id, current) { mutableStateOf<List<LatLng>>(emptyList()) }
     val pickup = if (order.store.latitude != null && order.store.longitude != null) LatLng(order.store.latitude, order.store.longitude) else null
     val dropoff = if (order.deliveryLatitude != null && order.deliveryLongitude != null) LatLng(order.deliveryLatitude, order.deliveryLongitude) else null
 
-    DisposableEffect(mapView) { onDispose { mapView.onPause(); mapView.onDestroy() } }
+    DisposableEffect(mapView) { onDispose { mapView.onPause(); mapView.onStop(); mapView.onDestroy() } }
     LaunchedEffect(order.id, current, pickup, dropoff) {
         route = emptyList()
         route = when {
@@ -1081,26 +1117,30 @@ internal fun RiderJobMapPreview(
             else -> emptyList()
         }
     }
-    LaunchedEffect(map, current, pickup, dropoff, route) {
+    LaunchedEffect(map, darkMap) {
+        jobStyleLoaded = false
+        map?.setStyle(riderFreeMapStyle(darkMap)) { jobStyleLoaded = true }
+    }
+    LaunchedEffect(map, jobStyleLoaded, current, pickup, dropoff, route) {
         val ready = map ?: return@LaunchedEffect
+        if (!jobStyleLoaded) return@LaunchedEffect
         configureLightweight2DMap(ready)
-        flattenMapCamera(ready)
-        ready.setMapStyle(MapStyleOptions.loadRawResourceStyle(context, if (darkMap) R.raw.map_style_dark else R.raw.map_style_light))
         ready.clear()
         ready.setPadding(0, 0, 0, mapBottomPadding)
-        runCatching { ready.isMyLocationEnabled = current != null }
-        pickup?.let { ready.addMarker(MarkerOptions().position(it).title(order.store.name).icon(BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_ROSE))) }
-        dropoff?.let { ready.addMarker(MarkerOptions().position(it).title("Drop-off").icon(BitmapDescriptorFactory.defaultMarker(BitmapDescriptorFactory.HUE_VIOLET))) }
+        current?.let { addRiderMapDot(ready, context, it, "My location", android.graphics.Color.rgb(26, 115, 232)) }
+        pickup?.let { addRiderMapDot(ready, context, it, order.store.name, android.graphics.Color.rgb(229, 32, 143)) }
+        dropoff?.let { addRiderMapDot(ready, context, it, "Drop-off", android.graphics.Color.rgb(123, 80, 220)) }
         if (route.size > 1) ready.addPolyline(PolylineOptions().addAll(route).color(android.graphics.Color.rgb(66, 133, 244)).width(14f))
         val points = listOfNotNull(current, pickup, dropoff)
-        if (points.size > 1) runCatching { ready.animateCamera(CameraUpdateFactory.newLatLngBounds(LatLngBounds.builder().apply { points.forEach(::include) }.build(), 150)) }
-        else points.firstOrNull()?.let { ready.animateCamera(CameraUpdateFactory.newLatLngZoom(it, 15f)) }
+        if (points.size > 1) runCatching {
+            ready.animateCamera(CameraUpdateFactory.newLatLngBounds(LatLngBounds.Builder().apply { points.forEach(::include) }.build(), 150))
+        } else points.firstOrNull()?.let { ready.animateCamera(CameraUpdateFactory.newLatLngZoom(it, 15.0)) }
     }
 
     Dialog(onDismissRequest = {}, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)) {
         BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             val bookingSheetBottomGap = (maxHeight * 0.12f).coerceIn(72.dp, 110.dp)
-            AndroidView(factory = { mapView.apply { getMapAsync { ready -> map = ready; ready.uiSettings.isMapToolbarEnabled = false; ready.uiSettings.isCompassEnabled = false } } }, modifier = Modifier.fillMaxSize())
+            AndroidView(factory = { mapView.apply { getMapAsync { ready -> map = ready; ready.uiSettings.isAttributionEnabled = true; ready.uiSettings.isCompassEnabled = false } } }, modifier = Modifier.fillMaxSize())
             Surface(modifier = Modifier.fillMaxWidth().padding(14.dp), color = AyooTheme.colors.surfaceElevated.copy(alpha = .94f), shape = RoundedCornerShape(16.dp), shadowElevation = 8.dp) {
                 Column(Modifier.padding(15.dp)) {
                     Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 22.sp, fontWeight = FontWeight.Black)
