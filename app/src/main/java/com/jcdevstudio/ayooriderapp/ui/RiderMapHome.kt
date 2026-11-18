@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -460,7 +461,7 @@ internal fun RiderMapHomeScreen(
         }
 
         val sheetHeight by animateDpAsState(
-            if(guidanceActive)0.dp else if (sheetExpanded) if (sharedTrip != null) 455.dp else if (activeOrder != null) 265.dp else 250.dp else 88.dp,
+            if(guidanceActive)0.dp else if (sheetExpanded) if (sharedTrip != null) 495.dp else if (activeOrder != null) 355.dp else 250.dp else 88.dp,
             label = "rider-sheet"
         )
         Surface(
@@ -505,41 +506,43 @@ internal fun RiderMapHomeScreen(
                 Spacer(Modifier.height(if (activeOrder != null) 2.dp else 8.dp))
                 when {
                     loading -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = RiderPinkDeep) }
-                    activeOrder != null -> ActiveFoodDeliveryPanel(
-                        order = activeOrder!!,
-                        loading = actionLoading,
-                        navigationActive = guidanceActive,
-                        navigationStarting = guidanceStarting,
-                        onChooseNavigation = { activeOrder?.let(::openDefaultNavigation) },
-                        onNavigatePickup = { activeOrder?.let { navigateAddress("Pickup: ${it.store.name}", it.store.address, it.store.latitude, it.store.longitude) } },
-                        onNavigateDelivery = { activeOrder?.let { navigateAddress("Deliver to customer", it.deliveryAddress, it.deliveryLatitude, it.deliveryLongitude) } },
-                        onEndNavigation = { stopHomeGuidance() },
-                        onCancel = { showCancelDialog = true },
-                        onAction = {
-                            val order = activeOrder ?: return@ActiveFoodDeliveryPanel
-                            if(order.fulfillmentMode=="smart_pabili" && order.status in setOf("rider_assigned","picked_up","on_the_way")) { showShopping=true;return@ActiveFoodDeliveryPanel }
-                            actionLoading = true
-                            scope.launch {
-                                try {
-                                    stopHomeGuidance()
-                                    when (order.status) {
-                                        "rider_assigned" -> RiderApiClient.updateOrderStatus(session.token!!, order.id, "picked_up")
-                                        "picked_up" -> RiderApiClient.updateOrderStatus(session.token!!, order.id, "delivered")
-                                        "on_the_way" -> RiderApiClient.updateOrderStatus(session.token!!, order.id, "delivered")
-                                    }
-                                    refreshData(false); onRefresh()
-                                } catch (e: Exception) {
-                                    if (e.message?.contains("HANDED TO RIDER", ignoreCase = true) == true || e.message?.contains("handover", ignoreCase = true) == true) {
-                                        handoverWaitingOrderId = order.id
-                                        error = null
-                                    } else if (e.message?.contains("20 meters", ignoreCase = true) == true || e.message?.contains("delivery location", ignoreCase = true) == true) {
-                                        deliveryLocationError = e.message ?: "You are not at the delivery location yet."
-                                        error = null
-                                    } else error = e.message
-                                } finally { actionLoading = false }
+                    activeOrder != null -> Box(Modifier.fillMaxWidth().weight(1f)) {
+                        ActiveFoodDeliveryPanel(
+                            order = activeOrder!!,
+                            loading = actionLoading,
+                            navigationActive = guidanceActive,
+                            navigationStarting = guidanceStarting,
+                            onChooseNavigation = { activeOrder?.let(::openDefaultNavigation) },
+                            onNavigatePickup = { activeOrder?.let { navigateAddress("Pickup: ${it.store.name}", it.store.address, it.store.latitude, it.store.longitude) } },
+                            onNavigateDelivery = { activeOrder?.let { navigateAddress("Deliver to customer", it.deliveryAddress, it.deliveryLatitude, it.deliveryLongitude) } },
+                            onEndNavigation = { stopHomeGuidance() },
+                            onCancel = { showCancelDialog = true },
+                            onAction = {
+                                val order = activeOrder ?: return@ActiveFoodDeliveryPanel
+                                if(order.fulfillmentMode=="smart_pabili" && order.status in setOf("rider_assigned","picked_up","on_the_way")) { showShopping=true;return@ActiveFoodDeliveryPanel }
+                                actionLoading = true
+                                scope.launch {
+                                    try {
+                                        stopHomeGuidance()
+                                        when (order.status) {
+                                            "rider_assigned" -> RiderApiClient.updateOrderStatus(session.token!!, order.id, "picked_up")
+                                            "picked_up" -> RiderApiClient.updateOrderStatus(session.token!!, order.id, "delivered")
+                                            "on_the_way" -> RiderApiClient.updateOrderStatus(session.token!!, order.id, "delivered")
+                                        }
+                                        refreshData(false); onRefresh()
+                                    } catch (e: Exception) {
+                                        if (e.message?.contains("HANDED TO RIDER", ignoreCase = true) == true || e.message?.contains("handover", ignoreCase = true) == true) {
+                                            handoverWaitingOrderId = order.id
+                                            error = null
+                                        } else if (e.message?.contains("20 meters", ignoreCase = true) == true || e.message?.contains("delivery location", ignoreCase = true) == true) {
+                                            deliveryLocationError = e.message ?: "You are not at the delivery location yet."
+                                            error = null
+                                        } else error = e.message
+                                    } finally { actionLoading = false }
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
                     else -> {
                         Text(if (isOnline) "Ready-for-pickup jobs" else "Ready when you are", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                         Text(
@@ -794,41 +797,68 @@ private fun ActiveFoodDeliveryPanel(
     onAction: () -> Unit
 ) {
     val goingToPickup = order.status == "rider_assigned"
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(if (goingToPickup) "Go to pickup" else "Deliver to customer", color = RiderPinkDeep, fontWeight = FontWeight.Black, fontSize = 14.sp)
-            Text(pesoMap(order.riderEarning), color = RiderPinkDeep, fontWeight = FontWeight.Black, fontSize = 20.sp)
+    val primaryActionLabel = if (loading) "Updating…" else when (order.status) {
+        "rider_assigned" -> if (order.fulfillmentMode == "smart_pabili") "SHOP & DELIVER" else "PICKUP ${order.orderNo.ayooOrderReference()}"
+        "picked_up", "on_the_way" -> if (order.fulfillmentMode == "smart_pabili") "DELIVERY PROOF" else "Delivered"
+        else -> "Update"
+    }
+
+    // Keep the action buttons visible even when the address wraps or the user scales fonts.
+    // Only the trip details scroll; the primary action row stays anchored above bottom navigation.
+    Column(
+        modifier = Modifier.fillMaxSize().padding(bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                if (goingToPickup) "Go to pickup" else "Deliver to customer",
+                color = RiderPinkDeep, fontWeight = FontWeight.Bold, fontSize = 16.sp
+            )
+            Text(pesoMap(order.riderEarning), color = RiderPinkDeep, fontWeight = FontWeight.Black, fontSize = 21.sp)
         }
-        RiderActiveRouteRow(
-            color = RiderPinkDeep,
-            label = "Pickup",
-            title = order.store.name,
-            address = order.store.address,
-            distance = "${formatRouteKm(order.riderToStoreKm)} from you",
-            onNavigate = onNavigatePickup
-        )
-        RiderActiveRouteRow(
-            color = RiderPurple,
-            label = "Drop-off",
-            title = order.customer.name.ifBlank { "Customer" },
-            address = order.deliveryAddress,
-            distance = "${formatRouteKm(order.storeToCustomerKm)} from pickup",
-            onNavigate = onNavigateDelivery
-        )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Column(
+            modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            RiderActiveRouteRow(
+                color = RiderPinkDeep,
+                label = "Pickup",
+                title = order.store.name,
+                address = order.store.address,
+                distance = "${formatRouteKm(order.riderToStoreKm)} from you",
+                onNavigate = onNavigatePickup
+            )
+            RiderActiveRouteRow(
+                color = RiderPurple,
+                label = "Drop-off",
+                title = order.customer.name.ifBlank { "Customer" },
+                address = order.deliveryAddress,
+                distance = "${formatRouteKm(order.storeToCustomerKm)} from pickup",
+                onNavigate = onNavigateDelivery
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             RiderCircleAction(
                 onClick = if (navigationActive) onEndNavigation else onChooseNavigation,
                 enabled = !navigationStarting
             ) {
                 if (navigationStarting) {
-                    Text("…", color = RiderPinkDeep, fontWeight = FontWeight.Black, fontSize = 18.sp)
+                    Text("…", color = RiderPinkDeep, fontWeight = FontWeight.Black, fontSize = 19.sp)
                 } else if (navigationActive) {
                     Text("■", color = RiderPinkDeep, fontWeight = FontWeight.Black, fontSize = 15.sp)
                 } else {
                     Icon(
                         painter = painterResource(R.drawable.ayoo_navigation_icon),
                         contentDescription = "Navigate",
-                        modifier = Modifier.size(27.dp),
+                        modifier = Modifier.size(26.dp),
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
@@ -836,31 +866,35 @@ private fun ActiveFoodDeliveryPanel(
             Button(
                 onClick = onAction,
                 enabled = !loading,
-                modifier = Modifier.weight(1f).height(46.dp),
-                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f).height(52.dp),
+                shape = CircleShape,
+                contentPadding = PaddingValues(horizontal = 8.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = RiderPinkDeep)
             ) {
                 Text(
-                    if (loading) "Updating…" else when (order.status) {
-                        "rider_assigned" -> if(order.fulfillmentMode=="smart_pabili") "SHOP & DELIVER" else "PICKUP ${order.orderNo.ayooOrderReference()}"
-                        "picked_up" -> if(order.fulfillmentMode=="smart_pabili") "DELIVERY PROOF" else "Delivered"
-                        "on_the_way" -> if(order.fulfillmentMode=="smart_pabili") "DELIVERY PROOF" else "Delivered"
-                        else -> "Update"
-                    }, fontWeight = FontWeight.Black
+                    primaryActionLabel,
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
                 )
             }
             if (order.status == "rider_assigned") {
                 Surface(
-                    modifier = Modifier.size(46.dp).clip(CircleShape).clickable(enabled = !loading, onClick = onCancel),
-                    color = MaterialTheme.colorScheme.error,
-                    shape = CircleShape
+                    modifier = Modifier.size(52.dp).clickable(enabled = !loading, onClick = onCancel),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = .45f))
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             painter = painterResource(R.drawable.ic_ayoo_close),
                             contentDescription = "Cancel delivery",
-                            modifier = Modifier.size(28.dp),
-                            tint = MaterialTheme.colorScheme.onError
+                            modifier = Modifier.size(25.dp),
+                            tint = MaterialTheme.colorScheme.onErrorContainer
                         )
                     }
                 }
@@ -877,7 +911,7 @@ private fun RiderCircleAction(
     content: @Composable () -> Unit
 ) {
     Surface(
-        modifier = Modifier.size(46.dp).clickable(enabled = enabled, onClick = onClick),
+        modifier = Modifier.size(52.dp).clickable(enabled = enabled, onClick = onClick),
         shape = CircleShape,
         color = if (enabled) background else MaterialTheme.colorScheme.surfaceVariant,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
@@ -887,19 +921,44 @@ private fun RiderCircleAction(
 }
 
 @Composable
-private fun RiderActiveRouteRow(color: Color, label: String, title: String, address: String, distance: String, onNavigate: (() -> Unit)? = null) {
+private fun RiderActiveRouteRow(
+    color: Color,
+    label: String,
+    title: String,
+    address: String,
+    distance: String,
+    onNavigate: (() -> Unit)? = null
+) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        Box(Modifier.padding(top = 6.dp).size(13.dp).clip(CircleShape).background(color))
-        Column(Modifier.padding(start = 10.dp).weight(1f)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(label, color = color, fontWeight = FontWeight.Black, fontSize = 13.sp)
-                Text(distance, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        Box(Modifier.padding(top = 5.dp).size(12.dp).clip(CircleShape).background(color))
+        Column(Modifier.padding(start = 10.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(label, color = color, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(
+                    distance, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Medium, fontSize = 12.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
             }
-            Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Black, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(address + if(onNavigate!=null) "  ↗" else "", color = if(onNavigate!=null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = if(onNavigate!=null) FontWeight.SemiBold else FontWeight.Normal,
-                modifier = if(onNavigate!=null) Modifier.clickable(onClick=onNavigate) else Modifier,
-                fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                title,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Bold,
+                fontSize = 17.sp,
+                lineHeight = 20.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                address + if (onNavigate != null) "  ↗" else "",
+                color = if (onNavigate != null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.Medium,
+                modifier = if (onNavigate != null) Modifier.clickable(onClick = onNavigate) else Modifier,
+                fontSize = 14.sp,
+                lineHeight = 18.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
