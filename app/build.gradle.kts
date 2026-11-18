@@ -34,8 +34,8 @@ android {
         applicationId = "com.jcdevstudio.ayooriderapp.ui"
         minSdk = 24
         targetSdk = 36
-        versionCode = 27
-        versionName = "1.23"
+        versionCode = 28
+        versionName = "1.24"
         buildConfigField("String", "GOOGLE_OAUTH_WEB_CLIENT_ID", "\"$ayooGoogleWebClientId\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -50,6 +50,12 @@ android {
             buildConfigField("String", "API_BASE_URL", "\"$ayooOnlineApiBaseUrl\"")
         }
         release {
+            // Include available native .so symbol tables in the Play AAB for crash analysis.
+            // Some prebuilt dependencies may already be stripped; Gradle will warn for those.
+            ndk {
+                debugSymbolLevel = "SYMBOL_TABLE"
+            }
+            // R8 deliberately remains off until reflection/serialization release tests pass.
             isMinifyEnabled = false
             buildConfigField("String", "APP_ENV", "\"production\"")
             buildConfigField("String", "API_BASE_URL", "\"$ayooOnlineApiBaseUrl\"")
@@ -100,7 +106,9 @@ dependencies {
     implementation("androidx.credentials:credentials:1.3.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
-    implementation("org.maplibre.gl:android-sdk:13.6.1")
+    // OpenGL ES flavor restores compatibility on devices without Vulkan hardware.
+    // Keep the same stable SDK version and preserve the free OpenFreeMap tile source.
+    implementation("org.maplibre.gl:android-sdk-opengl:13.6.1")
     implementation("androidx.camera:camera-core:1.4.2")
     implementation("androidx.camera:camera-camera2:1.4.2")
     implementation("androidx.camera:camera-lifecycle:1.4.2")

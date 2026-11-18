@@ -86,6 +86,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import org.maplibre.android.MapLibre
+import org.maplibre.android.RenderingEngine
+import org.maplibre.android.WellKnownTileServer
 import org.maplibre.android.annotations.IconFactory
 import org.maplibre.android.annotations.Marker
 import org.maplibre.android.annotations.MarkerOptions
@@ -755,7 +757,9 @@ private fun riderFreeMapStyle(dark: Boolean): String =
     else "https://tiles.openfreemap.org/styles/liberty"
 
 private fun createRiderFreeMapView(context: Context): MapView {
-    MapLibre.getInstance(context)
+    // Explicitly lock to OpenGL. Auto-detection can choose Vulkan on modern phones,
+    // which is unavailable in the OpenGL-only SDK flavor.
+    MapLibre.getInstance(context, null, WellKnownTileServer.MapLibre, RenderingEngine.Type.OPENGL)
     // TextureView keeps the map visible beneath Compose bottom sheets and tab overlays.
     val options = MapLibreMapOptions.createFromAttributes(context).textureMode(true)
     return MapView(context, options).apply { onCreate(null) }

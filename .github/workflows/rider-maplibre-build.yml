@@ -49,5 +49,10 @@ jobs:
             "configuration_version": "1"
           }
           EOF
-      - name: Compile Rider debug APK
-        run: bash ./gradlew :app:assembleDebug --stacktrace --no-daemon
+      - name: Compile debug APK and release AAB (CI-only, not publishable)
+        run: bash ./gradlew :app:assembleDebug :app:bundleRelease --stacktrace --no-daemon
+      - name: Inspect OpenGL native libraries and release symbols
+        run: |
+          echo "Bundle contents (native libs and metadata):"
+          unzip -Z1 app/build/outputs/bundle/release/app-release.aab | grep -E '^base/lib/|^BUNDLE-METADATA/' | head -60 || true
+          echo "This artifact uses a synthetic Firebase config and must never be published."
