@@ -328,7 +328,7 @@ internal fun RiderMapHomeScreen(
     // Place the next-stop pin in the center of the VISIBLE map area (above the sheet).
     // This reacts to drawer expansion and destination changes, not every route redraw.
     LaunchedEffect(map, homeStyleLoaded, mapFocus, sheetHeightPx, sheetExpanded, headingUpEnabled,
-        locationSync.bearingDegrees) {
+        if (headingUpEnabled) locationSync.bearingDegrees else null) {
         val ready = map ?: return@LaunchedEffect
         val focus = mapFocus ?: return@LaunchedEffect
         if (!homeStyleLoaded || guidanceActive || guidanceStarting) return@LaunchedEffect
