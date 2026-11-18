@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -55,6 +57,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -67,6 +70,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -170,6 +174,7 @@ internal fun RiderMapHomeScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var sheetExpanded by remember { mutableStateOf(true) }
     var sheetDragDistance by remember { mutableStateOf(0f) }
+    var sheetHeightPx by remember { mutableIntStateOf(0) }
     var showShopping by remember { mutableStateOf(false) }
     if(showShopping && activeOrder != null) RiderShoppingDialog(session.token.orEmpty(),activeOrder!!.id) { showShopping=false }
     var showCancelDialog by remember { mutableStateOf(false) }
@@ -250,7 +255,15 @@ internal fun RiderMapHomeScreen(
     val mapOrder = activeOrder ?: incomingOrder
     val pickup = mapOrder?.store?.let { store -> if (store.latitude != null && store.longitude != null) LatLng(store.latitude, store.longitude) else null }
     val dropoff = mapOrder?.let { order -> if (order.deliveryLatitude != null && order.deliveryLongitude != null) LatLng(order.deliveryLatitude, order.deliveryLongitude) else null }
+    // During an active job the next stop, not the rider GPS, is the default focus.
+    // The rider can still explicitly tap the blue recenter button to follow GPS.
     val target = activeOrder?.let { order -> if (order.status == "rider_assigned") pickup else dropoff }
+    LaunchedEffect(activeOrder?.id, activeOrder?.status) { headingUpEnabled = false }
+    val mapFocus = if (headingUpEnabled || target == null) current else target
+    val density = LocalDensity.current
+    val mapTopPaddingPx = with(density) { 16.dp.roundToPx() }
+    val mapBottomGapPx = with(density) { 12.dp.roundToPx() }
+    val minimumMapViewHeightPx = with(density) { 110.dp.roundToPx() }
 
     LaunchedEffect(map, darkMode) {
         fallbackStyleAttempted = false
@@ -282,7 +295,10 @@ internal fun RiderMapHomeScreen(
         }
     }
 
-    LaunchedEffect(map, homeStyleLoaded, current, pickup, dropoff, routePoints, activeOrder?.status, guidanceActive, guidanceStarting, locationSync.bearingDegrees, headingUpEnabled, demandHeatmapEnabled, demandPoints) {
+    // Update markers and road geometry independently of the camera.
+    // GPS/route refreshes must not pull the map away from the pickup or customer.
+    LaunchedEffect(map, homeStyleLoaded, current, pickup, dropoff, routePoints, activeOrder?.status,
+        guidanceActive, guidanceStarting, demandHeatmapEnabled, demandPoints) {
         val ready = map ?: return@LaunchedEffect
         if (!homeStyleLoaded) return@LaunchedEffect
         if (guidanceActive || guidanceStarting) {
@@ -304,12 +320,28 @@ internal fun RiderMapHomeScreen(
         pickup?.let { addRiderMapDot(ready, context, it, mapOrder?.store?.name ?: "Pickup", android.graphics.Color.rgb(229, 32, 143)) }
         dropoff?.let { addRiderMapDot(ready, context, it, "Customer", android.graphics.Color.rgb(123, 80, 220)) }
         if (routePoints.size > 1) ready.addPolyline(PolylineOptions().addAll(routePoints).color(android.graphics.Color.rgb(66, 133, 244)).width(13f))
-        if (current != null) {
-            riderLocationMarker = addRiderMapDot(ready, context, current, "My location", android.graphics.Color.rgb(26, 115, 232))
-            val zoom = ready.cameraPosition.zoom.coerceAtLeast(16.0)
-            val bearing = if (headingUpEnabled) locationSync.bearingDegrees?.toDouble() ?: ready.cameraPosition.bearing else 0.0
-            ready.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(current).zoom(zoom).bearing(bearing).tilt(0.0).build()))
+        current?.let {
+            riderLocationMarker = addRiderMapDot(ready, context, it, "My location", android.graphics.Color.rgb(26, 115, 232))
         }
+    }
+
+    // Place the next-stop pin in the center of the VISIBLE map area (above the sheet).
+    // This reacts to drawer expansion and destination changes, not every route redraw.
+    LaunchedEffect(map, homeStyleLoaded, mapFocus, sheetHeightPx, sheetExpanded, headingUpEnabled,
+        if (headingUpEnabled) locationSync.bearingDegrees else null) {
+        val ready = map ?: return@LaunchedEffect
+        val focus = mapFocus ?: return@LaunchedEffect
+        if (!homeStyleLoaded || guidanceActive || guidanceStarting) return@LaunchedEffect
+        val bottomPadding = (sheetHeightPx + mapBottomGapPx)
+            .coerceAtMost((homeMapView.height - minimumMapViewHeightPx).coerceAtLeast(0))
+        ready.setPadding(0, mapTopPaddingPx, 0, bottomPadding)
+        val bearing = if (headingUpEnabled) locationSync.bearingDegrees?.toDouble() ?: 0.0 else 0.0
+        val zoom = ready.cameraPosition.zoom.coerceAtLeast(15.5)
+        ready.animateCamera(
+            CameraUpdateFactory.newCameraPosition(
+                CameraPosition.Builder().target(focus).zoom(zoom).bearing(bearing).tilt(0.0).build()
+            )
+        )
     }
 
     // All navigation leaves AYOO Rider and opens an external map application.
@@ -374,7 +406,8 @@ internal fun RiderMapHomeScreen(
         }
     }
 
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        val activeDetailsMaxHeight = (maxHeight * 0.36f).coerceIn(125.dp, 240.dp)
         AndroidView(
             factory = {
                 homeMapView.apply {
@@ -478,11 +511,17 @@ internal fun RiderMapHomeScreen(
         }
 
         val sheetHeight by animateDpAsState(
-            if(guidanceActive)0.dp else if (sheetExpanded) if (sharedTrip != null) 495.dp else if (activeOrder != null) 355.dp else 250.dp else 88.dp,
+            if (guidanceActive) 0.dp else if (sheetExpanded) if (sharedTrip != null) 495.dp else 250.dp else 88.dp,
             label = "rider-sheet"
         )
         Surface(
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(sheetHeight)
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .then(
+                    if (activeOrder != null && !guidanceActive)
+                        Modifier.wrapContentHeight().heightIn(max = maxHeight * 0.80f)
+                    else Modifier.height(sheetHeight)
+                )
+                .onSizeChanged { if (sheetHeightPx != it.height) sheetHeightPx = it.height }
                 .pointerInput(Unit) {
                     detectVerticalDragGestures(
                         onDragStart = { sheetDragDistance = 0f },
@@ -497,8 +536,12 @@ internal fun RiderMapHomeScreen(
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
             color = MaterialTheme.colorScheme.surface, shadowElevation = 14.dp
         ) {
-            Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
-                Box(Modifier.fillMaxWidth().height(28.dp).clickable { sheetExpanded = !sheetExpanded }, contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.fillMaxWidth()
+                    .then(if (activeOrder != null && !guidanceActive) Modifier.wrapContentHeight() else Modifier.fillMaxSize())
+                    .padding(horizontal = 18.dp)
+            ) {
+                Box(Modifier.fillMaxWidth().height(24.dp).clickable { sheetExpanded = !sheetExpanded }, contentAlignment = Alignment.Center) {
                     Box(Modifier.size(width = 45.dp, height = 5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outline))
                 }
                 if (activeOrder == null) {
@@ -515,16 +558,19 @@ internal fun RiderMapHomeScreen(
                         }
                     }
                 }
-                if (!sheetExpanded) {
-                    if (activeOrder == null) Text(if (isOnline) "Watching for ready pickup jobs" else "Tap power to go online", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                if (!sheetExpanded && activeOrder == null) {
+                    Text(if (isOnline) "Watching for ready pickup jobs" else "Tap power to go online", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                     return@Surface
                 }
-                sharedTrip?.let { RiderSharedTripOverview(it, sharedOrders, compact = true) }
-                Spacer(Modifier.height(if (activeOrder != null) 2.dp else 8.dp))
+                if (sheetExpanded) {
+                    sharedTrip?.let { RiderSharedTripOverview(it, sharedOrders, compact = true) }
+                    Spacer(Modifier.height(if (activeOrder != null) 2.dp else 8.dp))
+                }
                 when {
-                    loading -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = RiderPinkDeep) }
-                    activeOrder != null -> Box(Modifier.fillMaxWidth().weight(1f)) {
+                    activeOrder != null -> {
                         ActiveFoodDeliveryPanel(
+                            showDetails = sheetExpanded,
+                            detailsMaxHeight = activeDetailsMaxHeight,
                             order = activeOrder!!,
                             loading = actionLoading,
                             navigationActive = guidanceActive,
@@ -559,6 +605,9 @@ internal fun RiderMapHomeScreen(
                                 }
                             }
                         )
+                    }
+                    loading -> Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = RiderPinkDeep)
                     }
                     else -> {
                         Text(if (isOnline) "Ready-for-pickup jobs" else "Ready when you are", fontWeight = FontWeight.Bold, fontSize = 16.sp)
@@ -859,6 +908,8 @@ private fun RiderMapControl(
 @Composable
 private fun ActiveFoodDeliveryPanel(
     order: RiderOrder,
+    showDetails: Boolean,
+    detailsMaxHeight: androidx.compose.ui.unit.Dp,
     loading: Boolean,
     navigationActive: Boolean,
     navigationStarting: Boolean,
@@ -876,43 +927,45 @@ private fun ActiveFoodDeliveryPanel(
         else -> "Update"
     }
 
-    // Keep the action buttons visible even when the address wraps or the user scales fonts.
-    // Only the trip details scroll; the primary action row stays anchored above bottom navigation.
+    // The sheet now measures its content: no weight(1f) that creates a blank gap
+    // between the drop-off address and the buttons. Collapsing hides details only.
     Column(
-        modifier = Modifier.fillMaxSize().padding(bottom = 12.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                if (goingToPickup) "Go to pickup" else "Deliver to customer",
-                color = RiderPinkDeep, fontWeight = FontWeight.Bold, fontSize = 16.sp
-            )
-            Text(pesoMap(order.riderEarning), color = RiderPinkDeep, fontWeight = FontWeight.Black, fontSize = 21.sp)
-        }
-        Column(
-            modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            RiderActiveRouteRow(
-                color = RiderPinkDeep,
-                label = "Pickup",
-                title = order.store.name,
-                address = order.store.address,
-                distance = "${formatRouteKm(order.riderToStoreKm)} from you",
-                onNavigate = onNavigatePickup
-            )
-            RiderActiveRouteRow(
-                color = RiderPurple,
-                label = "Drop-off",
-                title = order.customer.name.ifBlank { "Customer" },
-                address = order.deliveryAddress,
-                distance = "${formatRouteKm(order.storeToCustomerKm)} from pickup",
-                onNavigate = onNavigateDelivery
-            )
+        if (showDetails) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    if (goingToPickup) "Go to pickup" else "Deliver to customer",
+                    color = RiderPinkDeep, fontWeight = FontWeight.Bold, fontSize = 16.sp
+                )
+                Text(pesoMap(order.riderEarning), color = RiderPinkDeep, fontWeight = FontWeight.Black, fontSize = 21.sp)
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth().heightIn(max = detailsMaxHeight).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                RiderActiveRouteRow(
+                    color = RiderPinkDeep,
+                    label = "Pickup",
+                    title = order.store.name,
+                    address = order.store.address,
+                    distance = "${formatRouteKm(order.riderToStoreKm)} from you",
+                    onNavigate = onNavigatePickup
+                )
+                RiderActiveRouteRow(
+                    color = RiderPurple,
+                    label = "Drop-off",
+                    title = order.customer.name.ifBlank { "Customer" },
+                    address = order.deliveryAddress,
+                    distance = "${formatRouteKm(order.storeToCustomerKm)} from pickup",
+                    onNavigate = onNavigateDelivery
+                )
+            }
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
