@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.util.Log
 import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.animation.core.animateDpAsState
@@ -77,6 +78,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import org.maplibre.android.MapLibre
 import org.maplibre.android.annotations.IconFactory
 import org.maplibre.android.annotations.Marker
@@ -89,6 +93,7 @@ import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.MapLibreMapOptions
 
 import com.jcdevstudio.ayooriderapp.core.location.RiderLocationSyncState
 import com.jcdevstudio.ayooriderapp.core.network.RiderApiClient
@@ -141,6 +146,7 @@ internal fun RiderMapHomeScreen(
     val homeMapView = remember { createRiderFreeMapView(context) }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var homeStyleLoaded by remember { mutableStateOf(false) }
+    var fallbackStyleAttempted by remember { mutableStateOf(false) }
     var riderLocationMarker by remember { mutableStateOf<Marker?>(null) }
     var guidanceActive by remember { mutableStateOf(false) }
     var guidanceStarting by remember { mutableStateOf(false) }
@@ -220,12 +226,22 @@ internal fun RiderMapHomeScreen(
         }
     }
 
-    DisposableEffect(homeMapView) {
-        onDispose {
-            homeMapView.onPause()
-            homeMapView.onStop()
-            homeMapView.onDestroy()
+    RiderFreeMapLifecycle(homeMapView)
+    DisposableEffect(homeMapView, map, darkMode) {
+        // A temporary dark-style failure should not leave the whole rider map blank.
+        val onFailure = MapView.OnDidFailLoadingMapListener { message ->
+            Log.w("AYOO-RiderMap", "MapLibre style/tiles failed: $message")
+            val ready = map
+            if (darkMode && ready != null && !fallbackStyleAttempted) {
+                fallbackStyleAttempted = true
+                homeStyleLoaded = false
+                ready.setStyle("https://tiles.openfreemap.org/styles/fiord") {
+                    homeStyleLoaded = true
+                }
+            }
         }
+        homeMapView.addOnDidFailLoadingMapListener(onFailure)
+        onDispose { homeMapView.removeOnDidFailLoadingMapListener(onFailure) }
     }
 
     val status = dashboard?.rider?.onlineStatus ?: session.rider()?.onlineStatus ?: "offline"
@@ -237,6 +253,7 @@ internal fun RiderMapHomeScreen(
     val target = activeOrder?.let { order -> if (order.status == "rider_assigned") pickup else dropoff }
 
     LaunchedEffect(map, darkMode) {
+        fallbackStyleAttempted = false
         homeStyleLoaded = false
         map?.let { ready ->
             configureLightweight2DMap(ready)
@@ -690,10 +707,66 @@ private fun riderFreeMapStyle(dark: Boolean): String =
 
 private fun createRiderFreeMapView(context: Context): MapView {
     MapLibre.getInstance(context)
-    return MapView(context).apply {
-        onCreate(null)
-        onStart()
-        onResume()
+    // TextureView keeps the map visible beneath Compose bottom sheets and tab overlays.
+    val options = MapLibreMapOptions.createFromAttributes(context).textureMode(true)
+    return MapView(context, options).apply { onCreate(null) }
+}
+
+// Forward lifecycle events to MapLibre when the rider switches tabs,
+// opens a dialog, leaves for external navigation, or backgrounds the app.
+// Merely calling onResume once at construction leaves the renderer stale.
+@Composable
+private fun RiderFreeMapLifecycle(mapView: MapView) {
+    val activity = LocalContext.current.findActivity()
+    val owner = activity as? LifecycleOwner
+    DisposableEffect(mapView, owner) {
+        var started = false
+        var resumed = false
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> if (!started) {
+                    mapView.onStart()
+                    started = true
+                }
+                Lifecycle.Event.ON_RESUME -> if (!resumed) {
+                    if (!started) {
+                        mapView.onStart()
+                        started = true
+                    }
+                    mapView.onResume()
+                    resumed = true
+                }
+                Lifecycle.Event.ON_PAUSE -> if (resumed) {
+                    mapView.onPause()
+                    resumed = false
+                }
+                Lifecycle.Event.ON_STOP -> if (started) {
+                    if (resumed) {
+                        mapView.onPause()
+                        resumed = false
+                    }
+                    mapView.onStop()
+                    started = false
+                }
+                else -> Unit
+            }
+        }
+        if (owner != null) {
+            // LifecycleRegistry synchronizes the observer with the current state.
+            owner.lifecycle.addObserver(observer)
+        } else {
+            // Fallback for a non-LifecycleOwner host.
+            mapView.onStart()
+            mapView.onResume()
+            started = true
+            resumed = true
+        }
+        onDispose {
+            owner?.lifecycle?.removeObserver(observer)
+            if (resumed) mapView.onPause()
+            if (started) mapView.onStop()
+            mapView.onDestroy()
+        }
     }
 }
 
@@ -985,7 +1058,7 @@ private fun RiderDispatchOfferPreview(
     val pickup = if (booking.pickupLatitude != null && booking.pickupLongitude != null) LatLng(booking.pickupLatitude, booking.pickupLongitude) else null
     val dropoff = if (booking.dropoffLatitude != null && booking.dropoffLongitude != null) LatLng(booking.dropoffLatitude, booking.dropoffLongitude) else null
 
-    DisposableEffect(mapView) { onDispose { mapView.onPause(); mapView.onStop(); mapView.onDestroy() } }
+    RiderFreeMapLifecycle(mapView)
     LaunchedEffect(offer.id, current, pickup, dropoff) {
         // Never draw a direct point-to-point fallback: it looks like an
         // off-road/air route. Keep the markers visible while road geometry loads.
@@ -1161,7 +1234,7 @@ internal fun RiderJobMapPreview(
     val pickup = if (order.store.latitude != null && order.store.longitude != null) LatLng(order.store.latitude, order.store.longitude) else null
     val dropoff = if (order.deliveryLatitude != null && order.deliveryLongitude != null) LatLng(order.deliveryLatitude, order.deliveryLongitude) else null
 
-    DisposableEffect(mapView) { onDispose { mapView.onPause(); mapView.onStop(); mapView.onDestroy() } }
+    RiderFreeMapLifecycle(mapView)
     LaunchedEffect(order.id, current, pickup, dropoff) {
         route = emptyList()
         route = when {
