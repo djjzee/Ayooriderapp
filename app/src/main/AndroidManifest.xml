@@ -30,9 +30,7 @@
         android:theme="@style/Theme.Ayooriderapp"
         tools:targetApi="31">
 
-        <meta-data
-            android:name="com.google.android.geo.API_KEY"
-            android:value="${GOOGLE_MAPS_API_KEY}" />
+        <!-- Rider map rendering uses MapLibre + OpenFreeMap; Google Maps keys are not required. -->
 
         <provider
             android:name="androidx.core.content.FileProvider"

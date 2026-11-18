@@ -25,7 +25,6 @@ fun ayooProperty(name: String, fallback: String): String =
 
 val ayooOnlineApiBaseUrl = ayooProperty("AYOO_API_BASE_URL", "https://ayooph.8remixes.com/api/v1/")
 val ayooGoogleWebClientId = ayooProperty("GOOGLE_OAUTH_WEB_CLIENT_ID", "11955389253-7rv4e0bhetvsh06ck250qoij7drival3.apps.googleusercontent.com")
-val ayooGoogleMapsApiKey = ayooProperty("GOOGLE_MAPS_API_KEY", "")
 
 android {
     namespace = "com.jcdevstudio.ayooriderapp"
@@ -35,11 +34,9 @@ android {
         applicationId = "com.jcdevstudio.ayooriderapp.ui"
         minSdk = 24
         targetSdk = 36
-        versionCode = 26
-        versionName = "1.22"
+        versionCode = 27
+        versionName = "1.23"
         buildConfigField("String", "GOOGLE_OAUTH_WEB_CLIENT_ID", "\"$ayooGoogleWebClientId\"")
-        manifestPlaceholders["GOOGLE_MAPS_API_KEY"] = ayooGoogleMapsApiKey
-        buildConfigField("String", "GOOGLE_MAPS_API_KEY", "\"$ayooGoogleMapsApiKey\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -103,7 +100,7 @@ dependencies {
     implementation("androidx.credentials:credentials:1.3.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
-    implementation("com.google.android.gms:play-services-maps:19.0.0")
+    implementation("org.maplibre.gl:android-sdk:13.6.1")
     implementation("androidx.camera:camera-core:1.4.2")
     implementation("androidx.camera:camera-camera2:1.4.2")
     implementation("androidx.camera:camera-lifecycle:1.4.2")
