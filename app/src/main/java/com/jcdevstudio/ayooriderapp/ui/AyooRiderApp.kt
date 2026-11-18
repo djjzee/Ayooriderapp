@@ -125,7 +125,7 @@ import com.jcdevstudio.ayooriderapp.model.RiderFinanceData
 import com.jcdevstudio.ayooriderapp.model.RiderOrder
 import com.jcdevstudio.ayooriderapp.model.RiderPabiliJob
 import com.jcdevstudio.ayooriderapp.model.RiderPharmacyJob
-import com.google.android.gms.maps.model.LatLng
+import org.maplibre.android.geometry.LatLng
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
