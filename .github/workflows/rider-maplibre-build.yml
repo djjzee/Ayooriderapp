@@ -50,4 +50,4 @@ jobs:
           }
           EOF
       - name: Compile Rider debug APK
-        run: ./gradlew :app:assembleDebug --stacktrace --no-daemon
+        run: bash ./gradlew :app:assembleDebug --stacktrace --no-daemon
