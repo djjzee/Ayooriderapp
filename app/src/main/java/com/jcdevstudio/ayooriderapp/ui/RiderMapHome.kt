@@ -440,7 +440,7 @@ internal fun RiderMapHomeScreen(
                         painter = painterResource(R.drawable.ayoo_navigation_icon),
                         contentDescription = "Recenter rider",
                         tint = Color(0xFF1A73E8),
-                        modifier = Modifier.size(19.dp).rotate(if (guidanceActive) 0f else ((locationSync.bearingDegrees ?: 0f) - (map?.cameraPosition?.bearing ?: 0f)))
+                        modifier = Modifier.size(19.dp).rotate(if (guidanceActive) 0f else ((locationSync.bearingDegrees ?: 0f) - (map?.cameraPosition?.bearing?.toFloat() ?: 0f)))
                     )
                 }
             }
