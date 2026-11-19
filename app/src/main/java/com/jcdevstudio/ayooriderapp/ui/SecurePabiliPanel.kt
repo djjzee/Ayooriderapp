@@ -94,6 +94,7 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
         var total by remember(savedItemsCents) { mutableStateOf(if(savedItemsCents>0)String.format("%.2f",savedItemsCents/100.0) else "") }
         val enteredCents=(total.toDoubleOrNull()?.times(100))?.let{kotlin.math.round(it).toLong()}?.takeIf{it>0}?:0L
         val state=payment?.optString("status")?:"not_started"
+        val canChoosePayment = payment==null || state in listOf("failed","blocked")
         if(payment!=null)AyooPaymentStatusCard(state,payment.optLong("amount_cents"))
         if(state=="cash_declared"){
             ElevatedCard(Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp)) {
@@ -104,7 +105,7 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
                 }
             }
         }
-        if(payment==null)OutlinedTextField(
+        if(canChoosePayment)OutlinedTextField(
             value=total,
             onValueChange={total=it.filter{ch->ch.isDigit()||ch=='.'}},
             label={Text("Total")},
@@ -113,7 +114,7 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
             singleLine=true,
             modifier=Modifier.fillMaxWidth()
         )
-        if(payment==null && !scanning) {
+        if(canChoosePayment && !scanning) {
             Text("Choose how to pay the store",fontWeight=FontWeight.Bold,fontSize=16.sp)
             if(shopping.optBoolean("cash_advance_enabled")) {
                 OutlinedButton(
@@ -127,8 +128,8 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
                 Text("Cash Advance is not enabled yet. Ask AYOO Finance to install the cash ledger.",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        if(!cameraGranted&&payment==null)Button(onClick={permission.launch(Manifest.permission.CAMERA)},modifier=Modifier.fillMaxWidth().height(52.dp)){Text("Allow camera to scan")}
-        if(payment==null&&cameraGranted&&!scanning)Button(enabled=!busy&&enteredCents>0,onClick={
+        if(!cameraGranted&&canChoosePayment)Button(onClick={permission.launch(Manifest.permission.CAMERA)},modifier=Modifier.fillMaxWidth().height(52.dp)){Text("Allow camera to scan")}
+        if(canChoosePayment&&cameraGranted&&!scanning)Button(enabled=!busy&&enteredCents>0,onClick={
             authorization=null;message=""
             onPrepareTotal(total){scanning=true}
         },modifier=Modifier.fillMaxWidth().height(54.dp),shape=RoundedCornerShape(14.dp)){Text("Scan Store QR",fontWeight=FontWeight.Bold)}
