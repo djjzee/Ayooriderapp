@@ -1947,6 +1947,31 @@ private fun EarningsScreen(session: RiderSessionManager, refreshTick: Int) {
                         }
                     }
                     item {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(18.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .45f))
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                Text("My Cash Advances",fontSize = 18.sp,fontWeight = FontWeight.Black)
+                                Text("Personal money used to pay stores. Reimbursement is separate from earnings and GCash cashout.",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                FinanceValueRow("Pending receipt / Finance review",peso(f.cashAdvances.pendingCents/100.0),AyooOrange)
+                                FinanceValueRow("Approved, awaiting payout",peso(f.cashAdvances.approvedCents/100.0),AyooPinkDeep)
+                                FinanceValueRow("Already reimbursed",peso(f.cashAdvances.reimbursedCents/100.0),AyooGreen)
+                                if(f.cashAdvances.claims.isNotEmpty()) {
+                                    HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=.3f))
+                                    f.cashAdvances.claims.take(5).forEach { claim ->
+                                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
+                                            Text("Order #${claim.orderId}",modifier=Modifier.weight(1f),color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=13.sp)
+                                            Text(claim.status.replace('_',' ').replaceFirstChar{it.uppercase()},fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1)
+                                            Text(peso(claim.amountCents/100.0),fontSize=13.sp,fontWeight=FontWeight.Bold,maxLines=1,softWrap=false)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    item {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FinanceMetricCard("Week gross", peso(s.weekEarnings), Modifier.weight(1f))
                             FinanceMetricCard("Month gross", peso(s.monthEarnings), Modifier.weight(1f))
