@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,10 +56,12 @@ internal fun securePabiliDevice(context:Context):String {
 internal enum class SecurePabiliSection { PAYMENT, PROOF }
 
 @Composable
-internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,device:String,section:SecurePabiliSection=SecurePabiliSection.PAYMENT,onRefresh:()->Unit,onPrepareTotal:(String,()->Unit)->Unit={_,ready->ready()}) {
+internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,device:String,section:SecurePabiliSection=SecurePabiliSection.PAYMENT,onRefresh:()->Unit,onPrepareTotal:(String,()->Unit)->Unit={_,ready->ready()},onPrepareCashTotal:(String,()->Unit)->Unit={_,ready->ready()}) {
     val context=LocalContext.current;val scope=rememberCoroutineScope()
     var busy by remember {mutableStateOf(false)};var message by remember {mutableStateOf("")}
     var scanning by remember {mutableStateOf(false)};var authorization by remember {mutableStateOf<JSONObject?>(null)}
+    var cashConfirmOpen by rememberSaveable(orderId) { mutableStateOf(false) }
+    val cashRequestKey = rememberSaveable(orderId) { java.util.UUID.randomUUID().toString() }
     var proof by remember {mutableStateOf<JSONObject?>(null)}
     var captureFile by remember {mutableStateOf<java.io.File?>(null)}
     fun send(action:String,body:JSONObject=JSONObject(),done:(JSONObject)->Unit={}) {
@@ -91,8 +94,18 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
         var total by remember(savedItemsCents) { mutableStateOf(if(savedItemsCents>0)String.format("%.2f",savedItemsCents/100.0) else "") }
         val enteredCents=(total.toDoubleOrNull()?.times(100))?.let{kotlin.math.round(it).toLong()}?.takeIf{it>0}?:0L
         val state=payment?.optString("status")?:"not_started"
+        val canChoosePayment = payment==null || state in listOf("failed","blocked")
         if(payment!=null)AyooPaymentStatusCard(state,payment.optLong("amount_cents"))
-        if(payment==null)OutlinedTextField(
+        if(state=="cash_declared"){
+            ElevatedCard(Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp)) {
+                Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                    Text("Cash purchase recorded",fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)
+                    Text("Your out-of-pocket store purchase is awaiting receipt and Finance verification. It is not earnings or an automatic wallet cashout.",fontSize=13.sp)
+                    Text("Next: photograph the official store receipt and the purchased items.",fontSize=13.sp,fontWeight=FontWeight.SemiBold)
+                }
+            }
+        }
+        if(canChoosePayment)OutlinedTextField(
             value=total,
             onValueChange={total=it.filter{ch->ch.isDigit()||ch=='.'}},
             label={Text("Total")},
@@ -101,8 +114,22 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
             singleLine=true,
             modifier=Modifier.fillMaxWidth()
         )
-        if(!cameraGranted)Button(onClick={permission.launch(Manifest.permission.CAMERA)},modifier=Modifier.fillMaxWidth().height(52.dp)){Text("Allow camera to scan")}
-        if(payment==null&&cameraGranted&&!scanning)Button(enabled=!busy&&enteredCents>0,onClick={
+        if(canChoosePayment && !scanning) {
+            Text("Choose how to pay the store",fontWeight=FontWeight.Bold,fontSize=16.sp)
+            if(shopping.optBoolean("cash_advance_enabled")) {
+                OutlinedButton(
+                    enabled=!busy&&enteredCents>0,
+                    onClick={cashConfirmOpen=true},
+                    modifier=Modifier.fillMaxWidth().height(56.dp),
+                    shape=RoundedCornerShape(14.dp)
+                ) { Text("Pay Cash · My Own Money",fontWeight=FontWeight.Bold) }
+                Text("Personal cash is optional. It will be recorded as a reimbursement claim, not rider earnings. A receipt and independent Finance review are required.",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Text("Cash Advance is not enabled yet. Ask AYOO Finance to install the cash ledger.",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if(!cameraGranted&&canChoosePayment)Button(onClick={permission.launch(Manifest.permission.CAMERA)},modifier=Modifier.fillMaxWidth().height(52.dp)){Text("Allow camera to scan")}
+        if(canChoosePayment&&cameraGranted&&!scanning)Button(enabled=!busy&&enteredCents>0,onClick={
             authorization=null;message=""
             onPrepareTotal(total){scanning=true}
         },modifier=Modifier.fillMaxWidth().height(54.dp),shape=RoundedCornerShape(14.dp)){Text("Scan Store QR",fontWeight=FontWeight.Bold)}
@@ -114,14 +141,34 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
         authorization?.let {a ->
             AyooAuthorizationCard(a,busy,onConfirm={send("confirm",JSONObject().put("authorization_id",a.getString("authorization_id")).put("authorization_token",a.getString("authorization_token"))){authorization=null}},onCancel={authorization=null})
         }
-        val float=shopping.optJSONObject("purchase_float");val account=float?.optJSONObject("account");val qrLocked=state in listOf("queued","submitting","pending","unknown_status","succeeded")
+        val float=shopping.optJSONObject("purchase_float");val account=float?.optJSONObject("account");val qrLocked=state in listOf("queued","submitting","pending","unknown_status","succeeded","cash_declared")
         val floatFallback=state in listOf("failed","blocked")||(payment==null&&message.isNotBlank())
         if(floatFallback&&float?.optBoolean("enabled")==true&&account?.optString("status")=="active")OutlinedButton(enabled=!busy&&!qrLocked,onClick={send("purchase_float",JSONObject().put("request_key",java.util.UUID.randomUUID().toString()))},modifier=Modifier.fillMaxWidth()){Text("Use Purchase Float (cash backup) · ${account.optLong("balance_cents").let{"₱${"%.2f".format(it/100.0)}"}}")}
-        if(payment!=null&&state!="succeeded")OutlinedButton(enabled=!busy,onClick={send("refresh")},modifier=Modifier.fillMaxWidth()){Text("Check Payment")}
-        if(qrLocked&&state!="succeeded")Text("Checking payment…",color=MaterialTheme.colorScheme.tertiary)
-    } else if(section==SecurePabiliSection.PROOF&&payment?.optString("status")=="succeeded"){
+        if(payment!=null&&state !in listOf("succeeded","cash_declared"))OutlinedButton(enabled=!busy,onClick={send("refresh")},modifier=Modifier.fillMaxWidth()){Text("Check Payment")}
+        if(qrLocked&&state !in listOf("succeeded","cash_declared"))Text("Checking payment…",color=MaterialTheme.colorScheme.tertiary)
+        if(cashConfirmOpen)AlertDialog(
+            onDismissRequest={cashConfirmOpen=false},
+            title={Text("Confirm personal cash payment")},
+            text={Text(
+                (if(testMode)"TEST ONLY — do not pay a real store. " else "")+
+                "Have you ALREADY paid the cashier ₱"+String.format(java.util.Locale.US,"%,.2f",enteredCents/100.0)+
+                " using your OWN money? This records a reimbursement claim, locks QR payment for this order, and requires a photographed receipt. No automatic reimbursement is sent."
+            )},
+            confirmButton={Button(enabled=!busy&&enteredCents>0,onClick={
+                cashConfirmOpen=false
+                message=""
+                // Cash uses the approved cashier quote but must NOT reserve AYOO QR funds.
+                onPrepareCashTotal(total){
+                    send("rider_cash_paid",JSONObject().put("request_key",cashRequestKey)){
+                        message="Cash purchase recorded. Capture the official receipt and packed items. Reimbursement requires Finance review."
+                    }
+                }
+            }){Text("I've Paid Cash")}},
+            dismissButton={TextButton(onClick={cashConfirmOpen=false}){Text("Not Yet")}}
+        )
+    } else if(section==SecurePabiliSection.PROOF&&payment?.optString("status") in listOf("succeeded","cash_declared")){
         Text("Purchase Proof",style=MaterialTheme.typography.titleLarge)
-        Text(if(shopping.optString("state")=="purchase_completed")"Take the drop-off photo, then complete delivery." else "Capture the receipt and packed goods, then start delivery.")
+        Text(if(shopping.optString("state")=="purchase_completed")"Take the drop-off photo, then complete delivery." else if(payment?.optString("status")=="cash_declared")"Cash declared · take the official receipt and packed-items photos. Finance verifies reimbursement separately." else "Capture the receipt and packed goods, then start delivery.")
         if(!cameraGranted)Button(onClick={permission.launch(Manifest.permission.CAMERA)},modifier=Modifier.fillMaxWidth()){Text("Allow Camera")}
         if(cameraGranted){
         val deliveryStage=shopping.optString("state")=="purchase_completed"
