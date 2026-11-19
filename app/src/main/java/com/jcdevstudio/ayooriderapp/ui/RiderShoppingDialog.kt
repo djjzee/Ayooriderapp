@@ -84,6 +84,9 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
                             ShopPage.REVIEW -> ReviewPage(s,busy,onContinue={page=ShopPage.PAYMENT})
                             ShopPage.PAYMENT -> SecurePabiliPanel(token,orderId,s,device,SecurePabiliSection.PAYMENT,onRefresh={scope.launch{refresh()}},onPrepareTotal={amount,ready->
                                 act("cashier_total",JSONObject().put("cashier_total",amount)){act("prepare_purchase"){ready()}}
+                            },onPrepareCashTotal={amount,ready->
+                                // Rider's own money: validate/lock the cashier total, no QR reserve.
+                                act("cashier_total",JSONObject().put("cashier_total",amount)){ready()}
                             })
                             ShopPage.RESULT -> PaymentResultPage(s)
                             ShopPage.PROOF -> ProofPage(token,orderId,s,device,busy,onRefresh={scope.launch{refresh()}},
