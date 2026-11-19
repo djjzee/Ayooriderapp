@@ -5,6 +5,8 @@ import com.jcdevstudio.ayooriderapp.core.config.AppEnvironment
 import com.jcdevstudio.ayooriderapp.model.RiderAccount
 import com.jcdevstudio.ayooriderapp.model.RiderCustomer
 import com.jcdevstudio.ayooriderapp.model.RiderDashboard
+import com.jcdevstudio.ayooriderapp.model.RiderCashAdvance
+import com.jcdevstudio.ayooriderapp.model.RiderCashAdvanceSummary
 import com.jcdevstudio.ayooriderapp.model.RiderFinanceData
 import com.jcdevstudio.ayooriderapp.model.RiderFinanceDelivery
 import com.jcdevstudio.ayooriderapp.model.RiderFinanceSummary
@@ -337,6 +339,18 @@ object RiderApiClient {
                 ))
             }
         }
+        val cashAdvancesJson = data.optJSONObject("cash_advances") ?: JSONObject()
+        val cashRows = cashAdvancesJson.optJSONArray("rows")
+        val cashClaims = buildList {
+            if (cashRows != null) for (i in 0 until cashRows.length()) {
+                val row = cashRows.optJSONObject(i) ?: continue
+                add(RiderCashAdvance(
+                    orderId = row.optLong("order_id"),
+                    amountCents = row.optLong("amount_cents"),
+                    status = row.optString("status")
+                ))
+            }
+        }
         RiderFinanceData(
             summary = RiderFinanceSummary(
                 todayEarnings = s.optDouble("today_earnings"),
@@ -385,7 +399,13 @@ object RiderApiClient {
             remittances = remittances,
             payouts = payouts,
             gcashName = data.optString("gcash_name").cleanNullable(),
-            gcashNumber = data.optString("gcash_number").cleanNullable()
+            gcashNumber = data.optString("gcash_number").cleanNullable(),
+            cashAdvances = RiderCashAdvanceSummary(
+                pendingCents = cashAdvancesJson.optLong("pending_cents"),
+                approvedCents = cashAdvancesJson.optLong("approved_cents"),
+                reimbursedCents = cashAdvancesJson.optLong("reimbursed_cents"),
+                claims = cashClaims
+            )
         )
     }
 
