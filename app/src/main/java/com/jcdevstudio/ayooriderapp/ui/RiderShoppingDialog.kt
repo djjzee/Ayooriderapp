@@ -62,7 +62,7 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
             if(s==null) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
                 Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) { CircularProgressIndicator();Text(error?:"Loading Shop & Deliver…");TextButton(onClick=onClose){Text("Back")} }
             } else {
-                val paid=s.optJSONObject("payment")?.optString("status")=="succeeded"
+                val paid=s.optJSONObject("payment")?.optString("status") in listOf("succeeded","cash_declared")
                 val deliveryStage=s.optString("state")=="purchase_completed"
                 LaunchedEffect(paid) {
                     if(!paid)return@LaunchedEffect
@@ -127,9 +127,13 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
     val payment=s.optJSONObject("payment")?:JSONObject();val test=s.optBoolean("simulated")||s.optBoolean("sandbox")||s.optBoolean("catalog_test")
     Column(Modifier.fillMaxSize().padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
         Surface(modifier=Modifier.size(132.dp),shape=CircleShape,color=Color(0xFF16A34A)) { Box(contentAlignment=Alignment.Center){Text("✓",color=Color.White,style=MaterialTheme.typography.displayLarge,fontWeight=FontWeight.Bold)} }
-        Spacer(Modifier.height(22.dp));Text("PAID",style=MaterialTheme.typography.displaySmall,fontWeight=FontWeight.Bold,color=Color(0xFF15803D));Text("Store payment confirmed",style=MaterialTheme.typography.titleMedium)
+        val riderCash=payment.optString("source")=="rider_cash"
+        Spacer(Modifier.height(22.dp))
+        Text(if(riderCash)"CASH RECORDED" else "PAID",style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold,color=Color(0xFF15803D))
+        Text(if(riderCash)"Receipt review and rider reimbursement pending" else "Store payment confirmed",style=MaterialTheme.typography.titleMedium,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
         Spacer(Modifier.height(18.dp));ElevatedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){SummaryRow("Amount paid",payment.optLong("amount_cents"),true);payment.optString("reference_number").takeIf{it.isNotBlank()}?.let{Text("Reference: $it",style=MaterialTheme.typography.bodySmall)}}}
-        if(test)Text("TEST payment successful · no real money was sent",Modifier.padding(top=14.dp),color=MaterialTheme.colorScheme.tertiary)
+        if(test)Text("TEST only · no real merchant cash or QR payment must be made",Modifier.padding(top=14.dp),color=MaterialTheme.colorScheme.tertiary)
+        if(riderCash)Text("This is not a wallet cashout. AYOO Finance must verify all receipt and delivery evidence before reimbursement.",Modifier.padding(top=8.dp),color=MaterialTheme.colorScheme.onSurfaceVariant,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
         Spacer(Modifier.height(24.dp));Text("Opening purchase proof…",color=MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
