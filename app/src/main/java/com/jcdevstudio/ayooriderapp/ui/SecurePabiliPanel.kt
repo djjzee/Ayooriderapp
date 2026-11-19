@@ -56,7 +56,7 @@ internal fun securePabiliDevice(context:Context):String {
 internal enum class SecurePabiliSection { PAYMENT, PROOF }
 
 @Composable
-internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,device:String,section:SecurePabiliSection=SecurePabiliSection.PAYMENT,onRefresh:()->Unit,onPrepareTotal:(String,()->Unit)->Unit={_,ready->ready()}) {
+internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,device:String,section:SecurePabiliSection=SecurePabiliSection.PAYMENT,onRefresh:()->Unit,onPrepareTotal:(String,()->Unit)->Unit={_,ready->ready()},onPrepareCashTotal:(String,()->Unit)->Unit={_,ready->ready()}) {
     val context=LocalContext.current;val scope=rememberCoroutineScope()
     var busy by remember {mutableStateOf(false)};var message by remember {mutableStateOf("")}
     var scanning by remember {mutableStateOf(false)};var authorization by remember {mutableStateOf<JSONObject?>(null)}
@@ -157,7 +157,8 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
             confirmButton={Button(enabled=!busy&&enteredCents>0,onClick={
                 cashConfirmOpen=false
                 message=""
-                onPrepareTotal(total){
+                // Cash uses the approved cashier quote but must NOT reserve AYOO QR funds.
+                onPrepareCashTotal(total){
                     send("rider_cash_paid",JSONObject().put("request_key",cashRequestKey)){
                         message="Cash purchase recorded. Capture the official receipt and packed items. Reimbursement requires Finance review."
                     }
