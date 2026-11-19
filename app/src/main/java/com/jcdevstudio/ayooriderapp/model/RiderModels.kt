@@ -196,6 +196,7 @@ data class RiderCashAdvanceSummary(
     val pendingCents: Long = 0,
     val approvedCents: Long = 0,
     val reimbursedCents: Long = 0,
+    val codOffsetCents: Long = 0,
     val claims: List<RiderCashAdvance> = emptyList()
 )
 
