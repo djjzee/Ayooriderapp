@@ -404,6 +404,7 @@ object RiderApiClient {
                 pendingCents = cashAdvancesJson.optLong("pending_cents"),
                 approvedCents = cashAdvancesJson.optLong("approved_cents"),
                 reimbursedCents = cashAdvancesJson.optLong("reimbursed_cents"),
+                codOffsetCents = cashAdvancesJson.optLong("cod_offset_cents"),
                 claims = cashClaims
             )
         )
