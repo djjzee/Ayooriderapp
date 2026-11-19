@@ -186,13 +186,27 @@ data class RiderPayout(
     val paidAt: String?
 )
 
+data class RiderCashAdvance(
+    val orderId: Long,
+    val amountCents: Long,
+    val status: String
+)
+
+data class RiderCashAdvanceSummary(
+    val pendingCents: Long = 0,
+    val approvedCents: Long = 0,
+    val reimbursedCents: Long = 0,
+    val claims: List<RiderCashAdvance> = emptyList()
+)
+
 data class RiderFinanceData(
     val summary: RiderFinanceSummary,
     val deliveries: List<RiderFinanceDelivery>,
     val remittances: List<RiderRemittance>,
     val payouts: List<RiderPayout> = emptyList(),
     val gcashName: String? = null,
-    val gcashNumber: String? = null
+    val gcashNumber: String? = null,
+    val cashAdvances: RiderCashAdvanceSummary = RiderCashAdvanceSummary()
 )
 
 data class RiderPabiliJob(
