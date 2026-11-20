@@ -215,7 +215,7 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
     val pricing=s.optJSONObject("pricing")
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
         Text("Review the confirmed items before opening Store Payment.")
-        if(pricing!=null)ElevatedCard { Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){SummaryRow("Actual items total",pricing.optLong("actual_cents"));SummaryRow("AYOO markup (${pricing.optInt("markup_basis_points")/100.0}%)",pricing.optLong("markup_cents"));SummaryRow("Delivery fee",pricing.optLong("delivery_cents"));if(pricing.optLong("tip_cents")>0)SummaryRow("Tip",pricing.optLong("tip_cents"));HorizontalDivider();SummaryRow("Customer total",pricing.optLong("customer_total_cents"),true);if(pricing.optLong("prepaid_cents")>0)SummaryRow("Paid online",pricing.optLong("prepaid_cents"));if(pricing.optLong("cod_due_cents")>0)SummaryRow("Cash due at delivery",pricing.optLong("cod_due_cents"),true);if(pricing.optLong("refund_to_ayoo_pay_cents")>0)Text("Refund to AYOO Pay: ${peso(pricing.optLong("refund_to_ayoo_pay_cents"))}",color=MaterialTheme.colorScheme.primary);if(pricing.optLong("absorbed_cents")>0)Text("AYOO absorbed ${peso(pricing.optLong("absorbed_cents"))} of the small difference.")} }
+        if(pricing!=null)ElevatedCard { Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){SummaryRow("Actual items total",pricing.optLong("actual_cents"));SummaryRow("AYOO markup (${pricing.optInt("markup_basis_points")/100.0}%)",pricing.optLong("markup_cents"));SummaryRow("Delivery fee",pricing.optLong("delivery_cents"));if(pricing.optLong("tip_cents")>0)SummaryRow("Tip",pricing.optLong("tip_cents"));HorizontalDivider();SummaryRow("Customer total",pricing.optLong("customer_total_cents"),true);if(pricing.optLong("prepaid_cents")>0)SummaryRow("Paid online",pricing.optLong("prepaid_cents"));if(pricing.optLong("cod_due_cents")>0)SummaryRow(if(s.optString("payment_method")=="cod")"Cash due at delivery" else "Online adjustment needed",pricing.optLong("cod_due_cents"),true);if(pricing.optLong("refund_to_ayoo_pay_cents")>0)Text("Refund to AYOO Pay: ${peso(pricing.optLong("refund_to_ayoo_pay_cents"))}",color=MaterialTheme.colorScheme.primary);if(pricing.optLong("absorbed_cents")>0)Text("AYOO absorbed ${peso(pricing.optLong("absorbed_cents"))} of the small difference.")} }
         Button(onClick=onContinue,enabled=!busy,modifier=Modifier.fillMaxWidth().height(52.dp)){Text("Continue to Store Payment")}
     }
 }
@@ -235,8 +235,8 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
     // an entirely unpaid COD order: show only the exact remaining balance.
     val customerCollect=maxOf(0,final-prepaid)
     val paymentMethod=s.optString("payment_method","")
-    val isOriginallyPrepaid=paymentMethod!="cod" && prepaid>0
-    val walletNeedsAdjustment=paymentMethod=="wallet" && customerCollect>0
+    val isOriginallyPrepaid=paymentMethod!="cod"
+    val onlineNeedsAdjustment=paymentMethod!="cod" && customerCollect>0
     val credit=s.optJSONObject("customer_credit")
     val creditState=credit?.optString("state").orEmpty()
     val creditMatches=credit?.optLong("amount_cents")==customerCollect
@@ -249,11 +249,11 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
         Surface(shadowElevation=8.dp) {
             Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 if(deliveryStage && customerCollect>0){
-                    Text("Customer Collect: ${peso(customerCollect)}",fontWeight=FontWeight.Bold,
+                    Text(if(isOriginallyPrepaid) "Online adjustment needed: ${peso(customerCollect)}" else "Customer Collect: ${peso(customerCollect)}",fontWeight=FontWeight.Bold,
                         color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.titleLarge)
                     Text(
-                        if(walletNeedsAdjustment)"AYOO Pay adjustment pending. Ask the customer to complete an authorized AYOO Pay adjustment; do not collect cash."
-                        else if(isOriginallyPrepaid)"Original online payment is recorded. Collect only this remaining store-receipt difference."
+                        if(onlineNeedsAdjustment)"Online payment already recorded. Never collect additional cash. Customer must settle the difference via AYOO Pay or eligible approved Customer Credit."
+                        else if(isOriginallyPrepaid)"Online payment already recorded. No additional cash should be collected."
                         else "Collect the exact amount from the customer.",
                         color=MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -261,16 +261,17 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
                     Text("Customer payment covered",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.SemiBold)
                 }
                 Button(
-                    onClick={onComplete(customerCollect)},
-                    enabled=!busy && !walletNeedsAdjustment && (if(deliveryStage)has("dropoff_package") else has("receipt")&&has("pickup_items")),
+                    onClick={onComplete(if(isOriginallyPrepaid) 0 else customerCollect)},
+                    enabled=!busy && !onlineNeedsAdjustment && (if(deliveryStage)has("dropoff_package") else has("receipt")&&has("pickup_items")),
                     modifier=Modifier.fillMaxWidth().height(52.dp)
                 ){
                     Text(if(!deliveryStage)"Confirm Goods & Start Delivery"
+                        else if(onlineNeedsAdjustment)"AWAITING ONLINE PAYMENT"
                         else if(customerCollect>0)"CONFIRM CASH RECEIVED · ${peso(customerCollect)}"
                         else "Complete Delivery")
                 }
                 if(deliveryStage && customerCollect>0){
-                    Text("Never mark cash as received unless the customer actually paid.",
+                    Text(if(isOriginallyPrepaid) "No physical cash collection for prepaid orders." else "Never mark cash as received unless the customer actually paid.",
                         color=MaterialTheme.colorScheme.onSurfaceVariant,
                         style=MaterialTheme.typography.bodySmall)
                     if(creditApproved){
@@ -290,7 +291,7 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
                             onClick=onUnableToCollect,
                             enabled=!busy && has("dropoff_package"),
                             modifier=Modifier.fillMaxWidth()
-                        ){ Text("Customer cannot pay — request Customer Credit") }
+                        ){ Text(if(isOriginallyPrepaid) "Request Customer Credit / AYOO Support" else "Customer cannot pay — request Customer Credit") }
                     }
                     Text("Reporting does not create a negative wallet balance or mark delivery fully paid. AYOO Finance must resolve the amount.",
                         style=MaterialTheme.typography.bodySmall,
