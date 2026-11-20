@@ -60,6 +60,10 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
     val context=LocalContext.current;val scope=rememberCoroutineScope()
     var busy by remember {mutableStateOf(false)};var message by remember {mutableStateOf("")}
     var scanning by remember {mutableStateOf(false)};var authorization by remember {mutableStateOf<JSONObject?>(null)}
+    // Unregistered QR payload is held in RAM only during the user's immediate scan
+    // decision. Never persist it, trust the QR display name or submit funds on scan.
+    var scanReview by remember {mutableStateOf<JSONObject?>(null)}
+    var pendingVerifiedQr by remember {mutableStateOf<String?>(null)}
     var cashConfirmOpen by rememberSaveable(orderId) { mutableStateOf(false) }
     val cashRequestKey = rememberSaveable(orderId) { java.util.UUID.randomUUID().toString() }
     var proof by remember {mutableStateOf<JSONObject?>(null)}
@@ -107,7 +111,11 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
         }
         if(canChoosePayment)OutlinedTextField(
             value=total,
-            onValueChange={total=it.filter{ch->ch.isDigit()||ch=='.'}},
+            onValueChange={
+                total=it.filter{ch->ch.isDigit()||ch=='.'}
+                // A new cashier amount invalidates any previous scan/authorization.
+                scanReview=null;pendingVerifiedQr=null;authorization=null
+            },
             label={Text("Total")},
             prefix={Text("₱ ")},
             keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),
@@ -116,6 +124,7 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
         )
         if(canChoosePayment && !scanning) {
             Text("Choose how to pay the store",fontWeight=FontWeight.Bold,fontSize=16.sp)
+            Text("QR Ph merchant and personal codes can be scanned for validation. Only independently verified store accounts can receive AYOO-funded payments. Unrecognized or unapproved codes cannot send money.",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
             if(shopping.optBoolean("cash_advance_enabled")) {
                 OutlinedButton(
                     enabled=!busy&&enteredCents>0,
@@ -130,19 +139,73 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
         }
         if(!cameraGranted&&canChoosePayment)Button(onClick={permission.launch(Manifest.permission.CAMERA)},modifier=Modifier.fillMaxWidth().height(52.dp)){Text("Allow camera to scan")}
         if(canChoosePayment&&cameraGranted&&!scanning)Button(enabled=!busy&&enteredCents>0,onClick={
-            authorization=null;message=""
-            onPrepareTotal(total){scanning=true}
-        },modifier=Modifier.fillMaxWidth().height(54.dp),shape=RoundedCornerShape(14.dp)){Text("Scan Store QR",fontWeight=FontWeight.Bold)}
-        if(scanning)SecureQrCamera(enteredCents,testMode,onCode={qr->scanning=false;send("authorize",JSONObject().put("qr_string",qr)){a->
-            if(a.optLong("amount_cents")!=enteredCents){authorization=null;message="Payment blocked: QR amount does not match Total."}
-            else if(a.optBoolean("sandbox")||a.optBoolean("simulated"))send("confirm",JSONObject().put("authorization_id",a.getString("authorization_id")).put("authorization_token",a.getString("authorization_token"))){authorization=null;message="TEST payment complete."}
-            else authorization=a
-        }},onClose={scanning=false})
+            authorization=null;scanReview=null;pendingVerifiedQr=null;message=""
+            // Save cashier quote without reserving company funds for an unknown QR.
+            // Only verified, approved QR destinations may proceed to reservation.
+            if(testMode) onPrepareTotal(total){scanning=true}
+            else onPrepareCashTotal(total){scanning=true}
+        },modifier=Modifier.fillMaxWidth().height(54.dp),shape=RoundedCornerShape(14.dp)){Text("Scan QR Ph · Verify Account",fontWeight=FontWeight.Bold)}
+        if(scanning)SecureQrCamera(enteredCents,testMode,onCode={qr->
+            scanning=false
+            if(testMode) {
+                // Preserve isolated TEST fixture behavior, never real transfers.
+                send("authorize",JSONObject().put("qr_string",qr)){a->
+                    if(a.optLong("amount_cents")!=enteredCents){authorization=null;message="TEST amount mismatch."}
+                    else if(a.optBoolean("sandbox")||a.optBoolean("simulated"))
+                        send("confirm",JSONObject().put("authorization_id",a.getString("authorization_id")).put("authorization_token",a.getString("authorization_token"))){
+                            authorization=null;message="TEST payment complete · no real funds sent."
+                        }
+                    else authorization=a
+                }
+            } else {
+                // Inspection returns only server-approved labels, never an
+                // untrusted QR-embedded account name, and never moves money.
+                send("inspect_qr",JSONObject().put("qr_string",qr)){review->
+                    scanReview=review
+                    pendingVerifiedQr=if(review.optBoolean("payment_allowed"))qr else null
+                    message=if(review.optBoolean("payment_allowed"))
+                        "Recipient verified. Review the amount before continuing."
+                    else "No payment sent. "+secureQrReviewMessage(review.optString("reason"))
+                }
+            }
+        },onClose={scanning=false})
+        scanReview?.let {review->
+            ElevatedCard(shape=RoundedCornerShape(16.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                    Text("QR Ph scan result · no payment sent",fontWeight=FontWeight.Black)
+                    Text(if(review.optBoolean("recipient_approved"))
+                        "AYOO Finance-approved account: ${review.optString("recipient_label")}"
+                        else "Recipient not independently verified",fontWeight=FontWeight.Bold)
+                    Text("QR: ${review.optString("qr_mode")} · Store amount: ${securePeso(enteredCents)}",fontSize=13.sp)
+                    if(review.optBoolean("partner_registered_only"))
+                        Text("AYOO Partner: registered QR account only.",fontSize=12.sp,color=MaterialTheme.colorScheme.primary)
+                    Text(secureQrReviewMessage(review.optString("reason")),fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    if(review.optBoolean("payment_allowed")&&pendingVerifiedQr!=null){
+                        Button(enabled=!busy,onClick={
+                            val qr=pendingVerifiedQr?:return@Button
+                            pendingVerifiedQr=null;scanReview=null;message=""
+                            onPrepareTotal(total){send("authorize",JSONObject().put("qr_string",qr)){a->
+                                if(a.optLong("amount_cents")!=enteredCents){
+                                    authorization=null;message="Blocked: authorized amount changed."
+                                } else authorization=a
+                            }}
+                        },modifier=Modifier.fillMaxWidth()){
+                            Text("Continue to Secure Payment Review")
+                        }
+                    } else {
+                        Text("AYOO-funded payment is blocked. Request independent Finance verification or use your own cash if appropriate.",fontSize=12.sp)
+                    }
+                    TextButton(onClick={scanReview=null;pendingVerifiedQr=null},modifier=Modifier.align(Alignment.End)){Text("Dismiss")}
+                }
+            }
+        }
         authorization?.let {a ->
             AyooAuthorizationCard(a,busy,onConfirm={send("confirm",JSONObject().put("authorization_id",a.getString("authorization_id")).put("authorization_token",a.getString("authorization_token"))){authorization=null}},onCancel={authorization=null})
         }
         val float=shopping.optJSONObject("purchase_float");val account=float?.optJSONObject("account");val qrLocked=state in listOf("queued","submitting","pending","unknown_status","succeeded","cash_declared")
-        val floatFallback=state in listOf("failed","blocked")||(payment==null&&message.isNotBlank())
+        // An unregistered/unsupported QR is NOT a reason to unlock AYOO-funded
+        // Purchase Float. Offer Float only after a definitively failed attempt.
+        val floatFallback=state in listOf("failed","blocked")
         if(floatFallback&&float?.optBoolean("enabled")==true&&account?.optString("status")=="active")OutlinedButton(enabled=!busy&&!qrLocked,onClick={send("purchase_float",JSONObject().put("request_key",java.util.UUID.randomUUID().toString()))},modifier=Modifier.fillMaxWidth()){Text("Use Purchase Float (cash backup) · ${account.optLong("balance_cents").let{"₱${"%.2f".format(it/100.0)}"}}")}
         if(payment!=null&&state !in listOf("succeeded","cash_declared"))OutlinedButton(enabled=!busy,onClick={send("refresh")},modifier=Modifier.fillMaxWidth()){Text("Check Payment")}
         if(qrLocked&&state !in listOf("succeeded","cash_declared"))Text("Checking payment…",color=MaterialTheme.colorScheme.tertiary)
@@ -189,6 +252,18 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
     if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
     if(message.isNotBlank())Text(message)
     }
+}
+
+private fun secureQrReviewMessage(reason:String):String = when(reason){
+    "verified_recipient_ready_for_authorization" -> "Account matched the verified store recipient; confirm before any transfer."
+    "partner_registered_qr_only" -> "This partner's QR is not registered. Scan the approved store QR. Do not pay a personal or replacement QR."
+    "recipient_finance_review_required" -> "This QR may be valid QR Ph, but the receiving account has not been linked to this store by Finance."
+    "personal_qr_order_approval_required" -> "Personal QR requires independent, order-specific Finance review and a lower payment limit."
+    "store_approval_required" -> "AYOO-funded QR payment is unavailable until the store is independently verified."
+    "cashier_or_dynamic_amount_mismatch" -> "The QR amount and locked cashier total differ, or the total was not saved."
+    "payment_already_attempted_hold" -> "A payment was already attempted. Resolve its provider status before any retry."
+    "outgoing_provider_not_authorized" -> "Live outgoing QR payment is not yet authorized for AYOO's PayMongo account."
+    else -> "Payment is held for secure Finance review."
 }
 
 private fun securePabiliMessage(raw:String?):String {
