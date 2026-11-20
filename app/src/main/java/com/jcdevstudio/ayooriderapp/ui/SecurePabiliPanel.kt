@@ -203,7 +203,9 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
             AyooAuthorizationCard(a,busy,onConfirm={send("confirm",JSONObject().put("authorization_id",a.getString("authorization_id")).put("authorization_token",a.getString("authorization_token"))){authorization=null}},onCancel={authorization=null})
         }
         val float=shopping.optJSONObject("purchase_float");val account=float?.optJSONObject("account");val qrLocked=state in listOf("queued","submitting","pending","unknown_status","succeeded","cash_declared")
-        val floatFallback=state in listOf("failed","blocked")||(payment==null&&message.isNotBlank())
+        // An unregistered/unsupported QR is NOT a reason to unlock AYOO-funded
+        // Purchase Float. Offer Float only after a definitively failed attempt.
+        val floatFallback=state in listOf("failed","blocked")
         if(floatFallback&&float?.optBoolean("enabled")==true&&account?.optString("status")=="active")OutlinedButton(enabled=!busy&&!qrLocked,onClick={send("purchase_float",JSONObject().put("request_key",java.util.UUID.randomUUID().toString()))},modifier=Modifier.fillMaxWidth()){Text("Use Purchase Float (cash backup) · ${account.optLong("balance_cents").let{"₱${"%.2f".format(it/100.0)}"}}")}
         if(payment!=null&&state !in listOf("succeeded","cash_declared"))OutlinedButton(enabled=!busy,onClick={send("refresh")},modifier=Modifier.fillMaxWidth()){Text("Check Payment")}
         if(qrLocked&&state !in listOf("succeeded","cash_declared"))Text("Checking payment…",color=MaterialTheme.colorScheme.tertiary)
