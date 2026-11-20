@@ -174,7 +174,7 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
                 Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                     Text("QR Ph scan result · no payment sent",fontWeight=FontWeight.Black)
                     Text(if(review.optBoolean("recipient_approved"))
-                        "Verified recipient: ${review.optString("recipient_label")}"
+                        "AYOO Finance-approved account: ${review.optString("recipient_label")}"
                         else "Recipient not independently verified",fontWeight=FontWeight.Bold)
                     Text("QR: ${review.optString("qr_mode")} · Store amount: ${securePeso(enteredCents)}",fontSize=13.sp)
                     if(review.optBoolean("partner_registered_only"))
