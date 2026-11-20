@@ -1933,16 +1933,15 @@ private fun EarningsScreen(session: RiderSessionManager, refreshTick: Int) {
             when (section) {
                 FinanceSection.EARNINGS -> {
                     item {
-                        FinanceHeroCard("Today's gross earnings", peso(s.todayEarnings), "${s.totalDeliveries} completed deliveries", AyooPink)
+                        FinanceHeroCard("Today's non-COD earnings", peso(s.todayWithdrawableEarnings), "${s.totalDeliveries} completed deliveries", AyooPink)
                     }
                     item {
                         Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .45f))) {
                             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FinanceValueRow("Gross earnings today", peso(s.todayEarnings))
-                                FinanceValueRow("COD earnings retained from customer cash", peso(s.todayEarningsAppliedToCod), AyooPinkDeep)
+                                FinanceValueRow("Non-COD earnings today", peso(s.todayWithdrawableEarnings))
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = .35f))
                                 FinanceValueRow("Verified GCash cashout balance", peso(s.payoutAvailable), AyooGreen)
-                                Text("COD earnings are already retained from the customer cash and are not another cashout. Only settled, cash-backed earnings appear in Verified GCash cashout balance. AYOO COD remittance is net of those retained earnings.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                                Text("COD earnings are recorded as cash kept under Recent Jobs, not added to withdrawable earnings. The verified GCash cashout balance contains only separately cleared funds.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                             }
                         }
                     }
@@ -1975,9 +1974,9 @@ private fun EarningsScreen(session: RiderSessionManager, refreshTick: Int) {
                     }
                     item {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FinanceMetricCard("Week gross", peso(s.weekEarnings), Modifier.weight(1f))
-                            FinanceMetricCard("Month gross", peso(s.monthEarnings), Modifier.weight(1f))
-                            FinanceMetricCard("COD earnings kept", peso(s.totalEarningsAppliedToCod), Modifier.weight(1f))
+                            FinanceMetricCard("Week non-COD", peso(s.weekWithdrawableEarnings), Modifier.weight(1f))
+                            FinanceMetricCard("Month non-COD", peso(s.monthWithdrawableEarnings), Modifier.weight(1f))
+                            FinanceMetricCard("Verified cashout", peso(s.payoutAvailable), Modifier.weight(1f))
                         }
                     }
                     item {
