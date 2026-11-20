@@ -1957,7 +1957,9 @@ private fun EarningsScreen(session: RiderSessionManager, refreshTick: Int) {
                                 Text("Personal money used to pay stores. Reimbursement is separate from earnings and GCash cashout.",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                 FinanceValueRow("Pending receipt / Finance review",peso(f.cashAdvances.pendingCents/100.0),AyooOrange)
                                 FinanceValueRow("Approved, awaiting payout",peso(f.cashAdvances.approvedCents/100.0),AyooPinkDeep)
-                                FinanceValueRow("Already reimbursed",peso(f.cashAdvances.reimbursedCents/100.0),AyooGreen)
+                                FinanceValueRow("Recovered from customer COD",peso(f.cashAdvances.codOffsetCents/100.0),AyooGreen)
+                                FinanceValueRow("AYOO reimbursements paid",peso(f.cashAdvances.reimbursedCents/100.0),AyooGreen)
+                                Text("Cash-retained advances and delivery earnings are records only; they do not increase withdrawable AYOO earnings.",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                 if(f.cashAdvances.claims.isNotEmpty()) {
                                     HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=.3f))
                                     f.cashAdvances.claims.take(5).forEach { claim ->
