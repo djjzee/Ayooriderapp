@@ -124,7 +124,7 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
         )
         if(canChoosePayment && !scanning) {
             Text("Choose how to pay the store",fontWeight=FontWeight.Bold,fontSize=16.sp)
-            Text("QR Ph merchant and personal codes can be scanned for validation. Only independently verified store accounts can receive AYOO-funded payments. Unrecognized or unapproved codes cannot send money.",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Scan merchant/business QR Ph only (GCash for Business, Maya Business, QR Ph merchant banking QR). Personal GCash, InstaPay transfer QR, and ordinary QR links are not accepted. Only Finance-verified store accounts can proceed.",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
             if(shopping.optBoolean("cash_advance_enabled")) {
                 OutlinedButton(
                     enabled=!busy&&enteredCents>0,
@@ -144,7 +144,7 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
             // Only verified, approved QR destinations may proceed to reservation.
             if(testMode) onPrepareTotal(total){scanning=true}
             else onPrepareCashTotal(total){scanning=true}
-        },modifier=Modifier.fillMaxWidth().height(54.dp),shape=RoundedCornerShape(14.dp)){Text("Scan QR Ph · Verify Account",fontWeight=FontWeight.Bold)}
+        },modifier=Modifier.fillMaxWidth().height(54.dp),shape=RoundedCornerShape(14.dp)){Text("Scan Business QR Ph · Verify Store",fontWeight=FontWeight.Bold)}
         if(scanning)SecureQrCamera(enteredCents,testMode,onCode={qr->
             scanning=false
             if(testMode) {
@@ -172,13 +172,13 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
         scanReview?.let {review->
             ElevatedCard(shape=RoundedCornerShape(16.dp)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                    Text("QR Ph scan result · no payment sent",fontWeight=FontWeight.Black)
+                    Text("Merchant QR verification · no payment sent",fontWeight=FontWeight.Black)
                     Text(if(review.optBoolean("recipient_approved"))
                         "AYOO Finance-approved account: ${review.optString("recipient_label")}"
                         else "Recipient not independently verified",fontWeight=FontWeight.Bold)
                     Text("QR: ${review.optString("qr_mode")} · Store amount: ${securePeso(enteredCents)}",fontSize=13.sp)
                     if(review.optBoolean("partner_registered_only"))
-                        Text("AYOO Partner: registered QR account only.",fontSize=12.sp,color=MaterialTheme.colorScheme.primary)
+                        Text("AYOO Partner: registered merchant QR only.",fontSize=12.sp,color=MaterialTheme.colorScheme.primary)
                     Text(secureQrReviewMessage(review.optString("reason")),fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     if(review.optBoolean("payment_allowed")&&pendingVerifiedQr!=null){
                         Button(enabled=!busy,onClick={
@@ -258,7 +258,7 @@ private fun secureQrReviewMessage(reason:String):String = when(reason){
     "verified_recipient_ready_for_authorization" -> "Account matched the verified store recipient; confirm before any transfer."
     "partner_registered_qr_only" -> "This partner's QR is not registered. Scan the approved store QR. Do not pay a personal or replacement QR."
     "recipient_finance_review_required" -> "This QR may be valid QR Ph, but the receiving account has not been linked to this store by Finance."
-    "personal_qr_order_approval_required" -> "Personal QR requires independent, order-specific Finance review and a lower payment limit."
+    "merchant_qr_required_personal_qr_rejected" -> "Personal GCash/InstaPay transfer QR is not accepted. Ask the cashier for the store\u0027s QR Ph merchant/business code registered with AYOO Finance."
     "store_approval_required" -> "AYOO-funded QR payment is unavailable until the store is independently verified."
     "cashier_or_dynamic_amount_mismatch" -> "The QR amount and locked cashier total differ, or the total was not saved."
     "payment_already_attempted_hold" -> "A payment was already attempted. Resolve its provider status before any retry."
