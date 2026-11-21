@@ -124,7 +124,7 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
         )
         if(canChoosePayment && !scanning) {
             Text("Choose how to pay the store",fontWeight=FontWeight.Bold,fontSize=16.sp)
-            Text("Scan merchant/business QR Ph only (GCash for Business, Maya Business, QR Ph merchant banking QR). Personal GCash, InstaPay transfer QR, and ordinary QR links are not accepted. Only Finance-verified store accounts can proceed.",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Scan merchant/business QR Ph only (GCash for Business, Maya Business, QR Ph merchant banking QR). Personal GCash, InstaPay transfer QR, and ordinary QR links are not accepted. Verify the store name and cashier amount before payment.",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
             if(shopping.optBoolean("cash_advance_enabled")) {
                 OutlinedButton(
                     enabled=!busy&&enteredCents>0,
@@ -141,7 +141,7 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
         if(canChoosePayment&&cameraGranted&&!scanning)Button(enabled=!busy&&enteredCents>0,onClick={
             authorization=null;scanReview=null;pendingVerifiedQr=null;message=""
             // Save cashier quote without reserving company funds for an unknown QR.
-            // Only verified, approved QR destinations may proceed to reservation.
+            // Merchant identity and cashier total are reviewed after scanning. No money is sent merely by scanning.
             if(testMode) onPrepareTotal(total){scanning=true}
             else onPrepareCashTotal(total){scanning=true}
         },modifier=Modifier.fillMaxWidth().height(54.dp),shape=RoundedCornerShape(14.dp)){Text("Scan Business QR Ph · Verify Store",fontWeight=FontWeight.Bold)}
@@ -158,13 +158,14 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
                     else authorization=a
                 }
             } else {
-                // Inspection returns only server-approved labels, never an
-                // untrusted QR-embedded account name, and never moves money.
+                // The scanned merchant name is only a QR label, not account
+                // ownership proof. Rider must verify it with the cashier.
+                // Scan itself never sends funds.
                 send("inspect_qr",JSONObject().put("qr_string",qr)){review->
                     scanReview=review
                     pendingVerifiedQr=if(review.optBoolean("payment_allowed"))qr else null
                     message=if(review.optBoolean("payment_allowed"))
-                        "Recipient verified. Review the amount before continuing."
+                        "Merchant QR scanned. Check the merchant name and cashier amount before confirming."
                     else "No payment sent. "+secureQrReviewMessage(review.optString("reason"))
                 }
             }
@@ -172,28 +173,45 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
         scanReview?.let {review->
             ElevatedCard(shape=RoundedCornerShape(16.dp)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                    Text("Merchant QR verification · no payment sent",fontWeight=FontWeight.Black)
-                    Text(if(review.optBoolean("recipient_approved"))
-                        "AYOO Finance-approved account: ${review.optString("recipient_label")}"
-                        else "Recipient not independently verified",fontWeight=FontWeight.Bold)
+                    Text("Store Merchant QR Ph · no payment sent",fontWeight=FontWeight.Black)
+                    Text(
+                        if(review.optBoolean("merchant_qr_detected")) "QR merchant name: ${review.optString("recipient_label")}"
+                        else "Not a supported merchant QR",
+                        fontWeight=FontWeight.Bold
+                    )
+                    if(review.optBoolean("merchant_qr_detected"))
+                        Text("Confirm this is the cashier's genuine business QR for this store. The name in a QR alone is not verified by AYOO.",fontSize=12.sp)
                     Text("QR: ${review.optString("qr_mode")} · Store amount: ${securePeso(enteredCents)}",fontSize=13.sp)
-                    if(review.optBoolean("partner_registered_only"))
-                        Text("AYOO Partner: registered merchant QR only.",fontSize=12.sp,color=MaterialTheme.colorScheme.primary)
                     Text(secureQrReviewMessage(review.optString("reason")),fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     if(review.optBoolean("payment_allowed")&&pendingVerifiedQr!=null){
                         Button(enabled=!busy,onClick={
                             val qr=pendingVerifiedQr?:return@Button
                             pendingVerifiedQr=null;scanReview=null;message=""
-                            onPrepareTotal(total){send("authorize",JSONObject().put("qr_string",qr)){a->
-                                if(a.optLong("amount_cents")!=enteredCents){
-                                    authorization=null;message="Blocked: authorized amount changed."
-                                } else authorization=a
-                            }}
+                            onPrepareTotal(total){
+                                send("authorize",JSONObject()
+                                    .put("qr_string",qr)
+                                    .put("merchant_confirmed",true)){a->
+                                    if(a.optLong("amount_cents")!=enteredCents){
+                                        authorization=null
+                                        message="Amount changed. No payment sent. Refresh the cashier total."
+                                    } else {
+                                        // Rider already confirmed the merchant and locked amount.
+                                        // One confirmation -> server authorizes, then safely
+                                        // queues a payment. Final success is provider-confirmed.
+                                        send("confirm",JSONObject()
+                                            .put("authorization_id",a.getString("authorization_id"))
+                                            .put("authorization_token",a.getString("authorization_token"))){result->
+                                            authorization=null
+                                            message="Payment requested. Check for confirmed success before leaving the store."
+                                        }
+                                    }
+                                }
+                            }
                         },modifier=Modifier.fillMaxWidth()){
-                            Text("Continue to Secure Payment Review")
+                            Text("Confirm Store & Pay ${securePeso(enteredCents)}")
                         }
                     } else {
-                        Text("AYOO-funded payment is blocked. Request independent Finance verification or use your own cash if appropriate.",fontSize=12.sp)
+                        Text("QR was checked, but AYOO's merchant-payment service is not ready. No funds were sent.",fontSize=12.sp)
                     }
                     TextButton(onClick={scanReview=null;pendingVerifiedQr=null},modifier=Modifier.align(Alignment.End)){Text("Dismiss")}
                 }
@@ -255,11 +273,9 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
 }
 
 private fun secureQrReviewMessage(reason:String):String = when(reason){
-    "verified_recipient_ready_for_authorization" -> "Account matched the verified store recipient; confirm before any transfer."
-    "partner_registered_qr_only" -> "This partner's QR is not registered. Scan the approved store QR. Do not pay a personal or replacement QR."
-    "recipient_finance_review_required" -> "This QR may be valid QR Ph, but the receiving account has not been linked to this store by Finance."
-    "merchant_qr_required_personal_qr_rejected" -> "Personal GCash/InstaPay transfer QR is not accepted. Ask the cashier for the store\u0027s QR Ph merchant/business code registered with AYOO Finance."
-    "store_approval_required" -> "AYOO-funded QR payment is unavailable until the store is independently verified."
+    "merchant_qr_ready_for_rider_confirmation" -> "Check the printed merchant name and cashier amount before confirming payment."
+    "merchant_qr_required_personal_qr_rejected" -> "This is not a supported QR Ph Merchant code. Ask the cashier for their business QR, not a personal transfer QR."
+    "store_approval_required" -> "Store purchases are not yet activated for this branch in AYOO."
     "cashier_or_dynamic_amount_mismatch" -> "The QR amount and locked cashier total differ, or the total was not saved."
     "payment_already_attempted_hold" -> "A payment was already attempted. Resolve its provider status before any retry."
     "outgoing_provider_not_authorized" -> "Live outgoing QR payment is not yet authorized for AYOO's PayMongo account."
