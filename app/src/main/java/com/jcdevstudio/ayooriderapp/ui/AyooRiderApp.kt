@@ -720,6 +720,7 @@ internal fun RiderRegister(onBack: () -> Unit, googleRegistration: RiderGoogleRe
 
     var email by rememberDraftState(draft, "email", "")
     var phone by rememberDraftState(draft, "phone", "")
+    var vehicleType by rememberDraftState(draft, "vehicleType", "")
     var vehiclePlate by rememberDraftState(draft, "vehiclePlate", "")
     var password by rememberDraftState(draft, "password", "")
     val passwordStrength = riderPasswordStrength(password)
@@ -742,12 +743,35 @@ internal fun RiderRegister(onBack: () -> Unit, googleRegistration: RiderGoogleRe
             step = 0
         }
     }
-    val groups = listOf(
+    if (vehicleType.isBlank()) {
+        Surface(modifier=Modifier.fillMaxSize(), color=MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(24.dp), verticalArrangement=Arrangement.spacedBy(16.dp)) {
+                TextButton(onClick=onBack) { Text("← Back to login") }
+                Text("Choose your vehicle", fontSize=26.sp, fontWeight=FontWeight.Bold)
+                Text("Which vehicle will you use for AYOO deliveries?", color=MaterialTheme.colorScheme.onSurfaceVariant)
+                listOf("Motorcycle" to "Motorized deliveries", "Bicycle" to "Short-distance pedal-powered deliveries").forEach { (type, subtitle) ->
+                    OutlinedButton(onClick={ vehicleType=type; step=0; documents=emptyMap(); vehiclePlate=""; error=null }, modifier=Modifier.fillMaxWidth().height(92.dp)) {
+                        Column(horizontalAlignment=Alignment.CenterHorizontally) {
+                            Text(if(type=="Bicycle") "🚲 Bicycle" else "🏍 Motorcycle", fontSize=20.sp, fontWeight=FontWeight.Bold)
+                            Text(subtitle, fontSize=13.sp)
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+    val bicycle = vehicleType == "Bicycle"
+    val groups = if (bicycle) listOf(
+        listOf("profile_image" to "Your picture"),
+        listOf("license_front_image" to "Government-issued valid ID · front", "license_back_image" to "Same ID · back", "license_selfie_image" to "Selfie holding your valid ID"),
+        listOf("motor_front_image" to "Bicycle · front", "motor_back_image" to "Bicycle · back", "motor_side_image" to "Bicycle · side")
+    ) else listOf(
         listOf("profile_image" to "Your picture", "or_image" to "Official Receipt (OR)", "cr_image" to "Certificate of Registration (CR)"),
         listOf("license_front_image" to "Driver’s license · front", "license_back_image" to "Driver’s license · back", "license_selfie_image" to "Selfie with your license"),
         listOf("motor_front_image" to "Motorcycle · front", "motor_back_image" to "Motorcycle · back", "motor_side_image" to "Motorcycle · side")
     )
-    val titles = listOf("Details", "Verification", "Driver’s license", "Motorcycle")
+    val titles = listOf("Details", "Verification", if(bicycle) "Valid ID" else "Driver’s license", vehicleType)
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     // Keep the address map and its selection alive when moving between steps.
     val picker = rememberRiderAddressPicker(if(address.isNotBlank() && latitude != null && longitude != null) RiderPickedAddress(address,latitude!!,longitude!!) else null) { value, lat, lng ->
@@ -755,13 +779,13 @@ internal fun RiderRegister(onBack: () -> Unit, googleRegistration: RiderGoogleRe
     }
     fun validate(): Boolean {
         error = when {
-            step == 0 && (firstName.isBlank() || lastName.isBlank() || email.isBlank() || phone.isBlank() || vehiclePlate.isBlank()) -> "Complete your details."
+            step == 0 && (firstName.isBlank() || lastName.isBlank() || email.isBlank() || phone.isBlank() || (!bicycle && vehiclePlate.isBlank())) -> "Complete your details."
             step == 0 && !android.util.Patterns.EMAIL_ADDRESS.matcher(email.trim()).matches() -> "Enter a valid email address."
             step == 0 && name.length > 120 -> "Your combined name must be 120 characters or shorter."
             step == 0 && !Regex("9[0-9]{9}").matches(phone) -> "Enter 10 mobile digits starting with 9."
             step == 0 && password.length < 8 -> "Password must be at least 8 characters."
             step == 0 && password != confirmPassword -> "Passwords do not match."
-            step > 0 && groups[step - 1].any { !documents.containsKey(it.first) } -> "Add all three photos to continue."
+            step > 0 && groups[step - 1].any { !documents.containsKey(it.first) } -> "Add all required photos to continue."
             else -> null
         }
         return error == null
@@ -771,7 +795,8 @@ internal fun RiderRegister(onBack: () -> Unit, googleRegistration: RiderGoogleRe
     LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
             TextButton(onClick = onBack, enabled = !loading) { Text("← Back to login") }
-            Text("Rider registration", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+            Text("$vehicleType rider registration", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+            if(step==0) TextButton(onClick={ if(!loading && preparingPhotos.isEmpty()){vehicleType=""; documents=emptyMap(); step=0; error=null} }, enabled=!loading && preparingPhotos.isEmpty()) { Text("Change vehicle") }
             Text("Complete your details and documents to apply as an AYOO Rider.", fontSize=14.sp, color=MaterialTheme.colorScheme.onSurfaceVariant, modifier=Modifier.padding(top=8.dp))
             if (googleRegistration != null) Text("Google email verified: ${googleRegistration.email}. Complete the form for admin approval.", color=MaterialTheme.colorScheme.onSurfaceVariant, fontSize=14.sp, modifier=Modifier.padding(top=8.dp))
         }
@@ -790,7 +815,7 @@ internal fun RiderRegister(onBack: () -> Unit, googleRegistration: RiderGoogleRe
             item { OutlinedTextField(middleName, {middleName=it.take(50)}, label={Text("Middlename (optional)")}, modifier=Modifier.fillMaxWidth(), singleLine=true, enabled=!loading, colors=ayooOutlinedTextFieldColors().copy(focusedLabelColor=AyooTheme.colors.inputFocusBorder)) }
             item { OutlinedTextField(email, {email=it}, label={Text("Email")}, readOnly=googleRegistration != null, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Email), modifier=Modifier.fillMaxWidth(), singleLine=true, enabled=!loading, colors=ayooOutlinedTextFieldColors().copy(focusedLabelColor=AyooTheme.colors.inputFocusBorder)) }
             item { OutlinedTextField(phone, {phone=normalizeRiderMobile(it)}, label={Text("Mobile number")}, prefix={Text("+63 ")}, supportingText={Text("10 digits starting with 9")}, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone), modifier=Modifier.fillMaxWidth(), singleLine=true, enabled=!loading, colors=ayooOutlinedTextFieldColors().copy(focusedLabelColor=AyooTheme.colors.inputFocusBorder)) }
-            item { OutlinedTextField(vehiclePlate, {vehiclePlate=it.uppercase(java.util.Locale.ROOT).filter { char -> char in 'A'..'Z' || char in '0'..'9' }.take(6)}, label={Text("Plate number")}, modifier=Modifier.fillMaxWidth(), singleLine=true, enabled=!loading, colors=ayooOutlinedTextFieldColors().copy(focusedLabelColor=AyooTheme.colors.inputFocusBorder)) }
+            if(!bicycle) item { OutlinedTextField(vehiclePlate, {vehiclePlate=it.uppercase(java.util.Locale.ROOT).filter { char -> char in 'A'..'Z' || char in '0'..'9' }.take(6)}, label={Text("Plate number")}, modifier=Modifier.fillMaxWidth(), singleLine=true, enabled=!loading, colors=ayooOutlinedTextFieldColors().copy(focusedLabelColor=AyooTheme.colors.inputFocusBorder)) }
             item { OutlinedTextField(password, {password=it}, label={Text("Password")}, visualTransformation=PasswordVisualTransformation(), modifier=Modifier.fillMaxWidth(), singleLine=true, enabled=!loading, colors=ayooOutlinedTextFieldColors().copy(focusedLabelColor=AyooTheme.colors.inputFocusBorder)) }
             item {
                 val strengthColor = when(passwordStrength) { 4, 3 -> AyooTheme.colors.success; 2 -> AyooTheme.colors.warning; else -> MaterialTheme.colorScheme.error }
@@ -829,9 +854,9 @@ internal fun RiderRegister(onBack: () -> Unit, googleRegistration: RiderGoogleRe
                                 }
                                 if(step == 3) {
                                     if(step == 3) {
-                                        if(groups.flatten().any { !documents.containsKey(it.first) })throw IllegalStateException("Add all nine photos.")
+                                        if(groups.flatten().any { !documents.containsKey(it.first) })throw IllegalStateException("Add all required photos.")
                                         uploadProgress=0f
-                                        success=RiderApiClient.register(name,email.trim(),"+63$phone",password,"Motorcycle",vehiclePlate.trim(),documents,latitude!!,longitude!!,"",address, googleIdToken = googleRegistration?.idToken, googleRegistrationToken = googleRegistration?.registrationToken) { progress ->
+                                        success=RiderApiClient.register(name,email.trim(),"+63$phone",password,vehicleType,if(bicycle) "" else vehiclePlate.trim(),documents.filterKeys { key -> groups.flatten().any { it.first == key } },latitude!!,longitude!!,"",address, googleIdToken = googleRegistration?.idToken, googleRegistrationToken = googleRegistration?.registrationToken) { progress ->
                                             scope.launch { uploadProgress=progress }
                                         }
                                         draft.clear()
@@ -2613,7 +2638,7 @@ private fun RiderAccountScreen(
                     FinanceValueRow("Firstname / Lastname", name.ifBlank { "—" })
                     FinanceValueRow("Email", email.ifBlank { "—" })
                     FinanceValueRow("Cellphone", phone.ifBlank { "—" })
-                    FinanceValueRow("Motorcycle", vehicleType.ifBlank { "—" })
+                    FinanceValueRow("Vehicle", vehicleType.ifBlank { "—" })
                     FinanceValueRow("Plate number", vehiclePlate.ifBlank { "—" })
                     Text("Shopping device approval", style = MaterialTheme.typography.titleSmall)
                     Text("Share this installation code with AYOO Admin before testing Smart Pabili.", style = MaterialTheme.typography.bodySmall)
