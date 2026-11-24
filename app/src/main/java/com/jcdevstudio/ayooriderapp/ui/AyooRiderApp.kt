@@ -743,19 +743,51 @@ internal fun RiderRegister(onBack: () -> Unit, googleRegistration: RiderGoogleRe
             step = 0
         }
     }
-    if (vehicleType.isBlank()) {
+    var affiliation by rememberDraftState(draft, "affiliation", "direct")
+    var operatorCode by rememberDraftState(draft, "operatorCode", "")
+    var operatorLabel by rememberDraftState(draft, "operatorLabel", "")
+    var selectionComplete by rememberDraftState(draft, "operatorSelectionComplete", false)
+    var checkingOperator by remember { mutableStateOf(false) }
+    if (vehicleType.isBlank() || !selectionComplete) {
         Surface(modifier=Modifier.fillMaxSize(), color=MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(24.dp), verticalArrangement=Arrangement.spacedBy(16.dp)) {
-                TextButton(onClick=onBack) { Text("← Back to login") }
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement=Arrangement.spacedBy(14.dp)) {
+                TextButton(onClick=onBack, enabled=!checkingOperator) { Text("← Back to login") }
                 Text("Choose your vehicle", fontSize=26.sp, fontWeight=FontWeight.Bold)
                 Text("Which vehicle will you use for AYOO deliveries?", color=MaterialTheme.colorScheme.onSurfaceVariant)
-                listOf("Motorcycle" to "Motorized deliveries", "Bicycle" to "Short-distance pedal-powered deliveries").forEach { (type, subtitle) ->
-                    OutlinedButton(onClick={ vehicleType=type; step=0; documents=emptyMap(); vehiclePlate=""; error=null }, modifier=Modifier.fillMaxWidth().height(92.dp)) {
-                        Column(horizontalAlignment=Alignment.CenterHorizontally) {
-                            Text(if(type=="Bicycle") "🚲 Bicycle" else "🏍 Motorcycle", fontSize=20.sp, fontWeight=FontWeight.Bold)
-                            Text(subtitle, fontSize=13.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                    listOf("Motorcycle" to "🏍 Motorcycle", "Bicycle" to "🚲 Bicycle").forEach { (type, label) ->
+                        OutlinedButton(onClick={ if(vehicleType!=type){documents=emptyMap();vehiclePlate="";step=0};vehicleType=type;error=null }, enabled=!checkingOperator, modifier=Modifier.weight(1f).height(76.dp), border=BorderStroke(if(vehicleType==type) 2.dp else 1.dp, if(vehicleType==type) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)) {
+                            Text(label, fontSize=14.sp, fontWeight=FontWeight.Bold)
                         }
                     }
+                }
+                HorizontalDivider()
+                Text("How are you joining AYOO?", fontSize=20.sp, fontWeight=FontWeight.Bold)
+                listOf("direct" to "Direct AYOO Rider", "operator" to "Under an AYOO Operator").forEach { (value,label) ->
+                    Row(Modifier.fillMaxWidth().clickable(enabled=!checkingOperator){affiliation=value;error=null;operatorLabel=""}, verticalAlignment=Alignment.CenterVertically) {
+                        RadioButton(selected=affiliation==value,onClick={affiliation=value;error=null;operatorLabel=""},enabled=!checkingOperator)
+                        Column {
+                            Text(label,fontWeight=FontWeight.SemiBold)
+                            Text(if(value=="direct") "Register directly with AYOO." else "Join an authorized operator's rider fleet.",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                if(affiliation=="operator") {
+                    OutlinedTextField(operatorCode,{operatorCode=it.uppercase(java.util.Locale.ROOT).filter{ch->ch.isLetterOrDigit()||ch=='-'}.take(20);operatorLabel="";error=null},label={Text("Operator referral code")},modifier=Modifier.fillMaxWidth(),singleLine=true,enabled=!checkingOperator)
+                    if(operatorLabel.isNotBlank())Text(operatorLabel,color=MaterialTheme.colorScheme.primary)
+                }
+                error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
+                Button(onClick={
+                    error=null
+                    if(affiliation=="direct"){operatorCode="";operatorLabel="";selectionComplete=true}
+                    else if(operatorCode.isBlank()){error="Enter your operator referral code."}
+                    else {checkingOperator=true;scope.launch {
+                        try {operatorLabel=RiderApiClient.verifyOperator(operatorCode);selectionComplete=true}
+                        catch(e:Exception){error=e.message?:"Unable to verify operator code."}
+                        finally{checkingOperator=false}
+                    }}
+                },enabled=vehicleType.isNotBlank()&&!checkingOperator,modifier=Modifier.fillMaxWidth().height(54.dp)) {
+                    Text(if(checkingOperator) "Verifying operator…" else "Continue registration")
                 }
             }
         }
@@ -796,7 +828,8 @@ internal fun RiderRegister(onBack: () -> Unit, googleRegistration: RiderGoogleRe
         item {
             TextButton(onClick = onBack, enabled = !loading) { Text("← Back to login") }
             Text("$vehicleType rider registration", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-            if(step==0) TextButton(onClick={ if(!loading && preparingPhotos.isEmpty()){vehicleType=""; documents=emptyMap(); step=0; error=null} }, enabled=!loading && preparingPhotos.isEmpty()) { Text("Change vehicle") }
+            if(step==0) TextButton(onClick={ if(!loading && preparingPhotos.isEmpty()){selectionComplete=false; step=0; error=null} }, enabled=!loading && preparingPhotos.isEmpty()) { Text("Change vehicle / affiliation") }
+            Text(if(affiliation=="operator") "Operator: $operatorLabel" else "Direct AYOO Rider", color=MaterialTheme.colorScheme.primary, fontWeight=FontWeight.SemiBold)
             Text("Complete your details and documents to apply as an AYOO Rider.", fontSize=14.sp, color=MaterialTheme.colorScheme.onSurfaceVariant, modifier=Modifier.padding(top=8.dp))
             if (googleRegistration != null) Text("Google email verified: ${googleRegistration.email}. Complete the form for admin approval.", color=MaterialTheme.colorScheme.onSurfaceVariant, fontSize=14.sp, modifier=Modifier.padding(top=8.dp))
         }
@@ -856,7 +889,7 @@ internal fun RiderRegister(onBack: () -> Unit, googleRegistration: RiderGoogleRe
                                     if(step == 3) {
                                         if(groups.flatten().any { !documents.containsKey(it.first) })throw IllegalStateException("Add all required photos.")
                                         uploadProgress=0f
-                                        success=RiderApiClient.register(name,email.trim(),"+63$phone",password,vehicleType,if(bicycle) "" else vehiclePlate.trim(),documents.filterKeys { key -> groups.flatten().any { it.first == key } },latitude!!,longitude!!,"",address, googleIdToken = googleRegistration?.idToken, googleRegistrationToken = googleRegistration?.registrationToken) { progress ->
+                                        success=RiderApiClient.register(name,email.trim(),"+63$phone",password,vehicleType,if(bicycle) "" else vehiclePlate.trim(),documents.filterKeys { key -> groups.flatten().any { it.first == key } },latitude!!,longitude!!,"",address, googleIdToken = googleRegistration?.idToken, googleRegistrationToken = googleRegistration?.registrationToken, operatorCode = if(affiliation=="operator") operatorCode else null) { progress ->
                                             scope.launch { uploadProgress=progress }
                                         }
                                         draft.clear()

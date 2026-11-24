@@ -186,6 +186,7 @@ object RiderApiClient {
         address: String,
         googleIdToken: String? = null,
         googleRegistrationToken: String? = null,
+        operatorCode: String? = null,
         onProgress: (Float) -> Unit = {}
     ): String = withContext(Dispatchers.IO) {
         val verification = JSONObject()
@@ -204,10 +205,20 @@ object RiderApiClient {
             .put("service_city", serviceCity)
             .put("address", address)
             .put("verification", verification)
+            .put("affiliation", if(operatorCode.isNullOrBlank()) "direct" else "operator")
+            .put("operator_code", operatorCode.orEmpty())
         if (!googleRegistrationToken.isNullOrBlank()) body.put("google_registration_token", googleRegistrationToken)
         else googleIdToken?.let { body.put("google_id_token", it) }
         val json = requestRegistration(body, onProgress)
         json.optString("message", "Rider application submitted.")
+    }
+
+    suspend fun verifyOperator(code: String): String = withContext(Dispatchers.IO) {
+        val response = request("POST", "rider/auth/operator_code.php", JSONObject().put("operator_code", code))
+        val data = response.optJSONObject("data") ?: throw RiderApiException("Operator verification failed.")
+        val name = data.optString("display_name")
+        if(name.isBlank()) throw RiderApiException("Operator verification failed.")
+        listOf(name,data.optString("city")).filter { it.isNotBlank() }.joinToString(" · ")
     }
 
     suspend fun login(identifier: String, password: String): RiderAuthResult = withContext(Dispatchers.IO) {
