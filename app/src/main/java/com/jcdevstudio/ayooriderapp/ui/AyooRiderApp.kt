@@ -961,14 +961,7 @@ internal fun RiderRegister(onBack: () -> Unit, googleRegistration: RiderGoogleRe
                     } else {
                         groups[step - 1].forEach { (key, title) ->
                             item(key = key) {
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                        Text(if (documents.containsKey(key)) "Photo added" else "Required photo", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (documents.containsKey(key)) AyooTheme.colors.success else AyooMuted)
-                                        Spacer(Modifier.weight(1f))
-                                        if (key in preparingPhotos) Text("Preparing…", fontSize = 14.sp, color = AyooMuted)
-                                    }
-                                    RiderRegistrationDocumentPicker(title, "", documents.containsKey(key), enabled = !loading, onProcessingChanged = { preparing -> preparingPhotos = if (preparing) preparingPhotos + key else preparingPhotos - key }) { documents = documents + (key to it); error = null }
-                                }
+                                RiderRegistrationDocumentPicker(title, if (key == "license_selfie_image") "Keep your face and ID clearly visible." else "Clear, readable photo", documents.containsKey(key), enabled = !loading, onProcessingChanged = { preparing -> preparingPhotos = if (preparing) preparingPhotos + key else preparingPhotos - key }) { documents = documents + (key to it); error = null }
                             }
                         }
                     }
@@ -1044,8 +1037,8 @@ private fun RegistrationInput(label: String, value: String, onChange: (String) -
             colors = ayooOutlinedTextFieldColors(), textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp),
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
             visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-            prefix = prefix?.let { text -> { Text(text, fontSize = 17.sp) } },
-            trailingIcon = toggleSecret?.let { action -> { TextButton(onClick = action, enabled = enabled) { Text(toggleLabel, fontSize = 14.sp) } } },
+            prefix = if (prefix != null) { { Text(prefix, fontSize = 17.sp) } } else null,
+            trailingIcon = if (toggleSecret != null) { { TextButton(onClick = toggleSecret, enabled = enabled) { Text(toggleLabel, fontSize = 14.sp) } } } else null,
             placeholder = { Text(label, fontSize = 16.sp) })
         hint?.let { Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = AyooMuted) }
     }
