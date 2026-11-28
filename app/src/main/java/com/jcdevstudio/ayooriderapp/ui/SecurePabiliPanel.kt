@@ -104,8 +104,8 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
             ElevatedCard(Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp)) {
                 Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
                     Text("Cash purchase recorded",fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)
-                    Text("Your out-of-pocket store purchase is awaiting receipt and Finance verification. It is not earnings or an automatic wallet cashout.",fontSize=13.sp)
-                    Text("Next: photograph the official store receipt and the purchased items.",fontSize=13.sp,fontWeight=FontWeight.SemiBold)
+                    Text("Your out-of-pocket store purchase is awaiting receipt and Finance verification. It is not earnings or an automatic wallet cashout.",fontSize = 14.sp)
+                    Text("Next: photograph the official store receipt and the purchased items.",fontSize = 14.sp,fontWeight=FontWeight.SemiBold)
                 }
             }
         }
@@ -124,7 +124,7 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
         )
         if(canChoosePayment && !scanning) {
             Text("Choose how to pay the store",fontWeight=FontWeight.Bold,fontSize=16.sp)
-            Text("Scan merchant/business QR Ph only (GCash for Business, Maya Business, QR Ph merchant banking QR). Personal GCash, InstaPay transfer QR, and ordinary QR links are not accepted. Verify the store name and cashier amount before payment.",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Scan merchant/business QR Ph only (GCash for Business, Maya Business, QR Ph merchant banking QR). Personal GCash, InstaPay transfer QR, and ordinary QR links are not accepted. Verify the store name and cashier amount before payment.",fontSize = 14.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
             if(shopping.optBoolean("cash_advance_enabled")) {
                 OutlinedButton(
                     enabled=!busy&&enteredCents>0,
@@ -132,9 +132,9 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
                     modifier=Modifier.fillMaxWidth().height(56.dp),
                     shape=RoundedCornerShape(14.dp)
                 ) { Text("Pay Cash · My Own Money",fontWeight=FontWeight.Bold) }
-                Text("Personal cash is optional. It will be recorded as a reimbursement claim, not rider earnings. A receipt and independent Finance review are required.",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Personal cash is optional. It will be recorded as a reimbursement claim, not rider earnings. A receipt and independent Finance review are required.",fontSize = 14.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                Text("Cash Advance is not enabled yet. Ask AYOO Finance to install the cash ledger.",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Cash Advance is not enabled yet. Ask AYOO Finance to install the cash ledger.",fontSize = 14.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if(!cameraGranted&&canChoosePayment)Button(onClick={permission.launch(Manifest.permission.CAMERA)},modifier=Modifier.fillMaxWidth().height(52.dp)){Text("Allow camera to scan")}
@@ -171,18 +171,18 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
             }
         },onClose={scanning=false})
         scanReview?.let {review->
-            ElevatedCard(shape=RoundedCornerShape(16.dp)) {
+            ElevatedCard(shape=RoundedCornerShape(12.dp)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                    Text("Store Merchant QR Ph · no payment sent",fontWeight=FontWeight.Black)
+                    Text("Store Merchant QR Ph · no payment sent",fontWeight=FontWeight.Bold)
                     Text(
                         if(review.optBoolean("merchant_qr_detected")) "QR merchant name: ${review.optString("recipient_label")}"
                         else "Not a supported merchant QR",
                         fontWeight=FontWeight.Bold
                     )
                     if(review.optBoolean("merchant_qr_detected"))
-                        Text("Confirm this is the cashier's genuine business QR for this store. The name in a QR alone is not verified by AYOO.",fontSize=12.sp)
-                    Text("QR: ${review.optString("qr_mode")} · Store amount: ${securePeso(enteredCents)}",fontSize=13.sp)
-                    Text(secureQrReviewMessage(review.optString("reason")),fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Confirm this is the cashier's genuine business QR for this store. The name in a QR alone is not verified by AYOO.",fontSize = 14.sp)
+                    Text("QR: ${review.optString("qr_mode")} · Store amount: ${securePeso(enteredCents)}",fontSize = 14.sp)
+                    Text(secureQrReviewMessage(review.optString("reason")),fontSize = 14.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     if(review.optBoolean("payment_allowed")&&pendingVerifiedQr!=null){
                         Button(enabled=!busy,onClick={
                             val qr=pendingVerifiedQr?:return@Button
@@ -211,7 +211,7 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
                             Text("Confirm Store & Pay ${securePeso(enteredCents)}")
                         }
                     } else {
-                        Text("QR was checked, but AYOO's merchant-payment service is not ready. No funds were sent.",fontSize=12.sp)
+                        Text("QR was checked, but AYOO's merchant-payment service is not ready. No funds were sent.",fontSize = 14.sp)
                     }
                     TextButton(onClick={scanReview=null;pendingVerifiedQr=null},modifier=Modifier.align(Alignment.End)){Text("Dismiss")}
                 }
@@ -325,7 +325,7 @@ private fun SecureQrCamera(lockedAmountCents:Long,testMode:Boolean,onCode:(Strin
                     modifier=Modifier.align(Alignment.TopCenter).padding(top=14.dp),
                     shape=CircleShape,
                     color=Color.Black.copy(alpha=.70f)
-                ) { Text("AYOO SECURE SCAN",Modifier.padding(horizontal=14.dp,vertical=7.dp),color=Color.White,fontSize=12.sp,fontWeight=FontWeight.Black,letterSpacing=1.sp) }
+                ) { Text("AYOO SECURE SCAN",Modifier.padding(horizontal=14.dp,vertical=7.dp),color=Color.White,fontSize = 14.sp,fontWeight=FontWeight.Bold,letterSpacing=1.sp) }
             }
             if(error.isNotBlank())Text(error,Modifier.padding(horizontal=16.dp,vertical=8.dp),color=MaterialTheme.colorScheme.error)
             Row(Modifier.fillMaxWidth().padding(12.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
@@ -338,22 +338,22 @@ private fun SecureQrCamera(lockedAmountCents:Long,testMode:Boolean,onCode:(Strin
 
 @Composable
 private fun AyooSecurePaymentHeader(amountCents:Long,testMode:Boolean) {
-    Surface(shape=RoundedCornerShape(20.dp),color=MaterialTheme.colorScheme.surface,tonalElevation=2.dp) {
+    Surface(shape=RoundedCornerShape(12.dp),color=MaterialTheme.colorScheme.surface,tonalElevation=2.dp) {
         Column(Modifier.fillMaxWidth().padding(18.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                 Surface(Modifier.size(48.dp),shape=RoundedCornerShape(14.dp),color=MaterialTheme.colorScheme.primary) {
                     Image(painterResource(R.drawable.ayoo_rider_splash_logo),"AYOO Rider",Modifier.padding(7.dp))
                 }
                 Column(Modifier.weight(1f)) {
-                    Text("AYOO Secure Pay",fontWeight=FontWeight.Black,fontSize=20.sp)
-                    Text("Protected store QR checkout",color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=13.sp)
+                    Text("AYOO Secure Pay",fontWeight=FontWeight.Bold,fontSize=20.sp)
+                    Text("Protected store QR checkout",color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize = 14.sp)
                 }
-                if(testMode)Surface(shape=CircleShape,color=MaterialTheme.colorScheme.tertiaryContainer){Text("TEST",Modifier.padding(horizontal=10.dp,vertical=6.dp),color=MaterialTheme.colorScheme.onTertiaryContainer,fontSize=11.sp,fontWeight=FontWeight.Black)}
+                if(testMode)Surface(shape=CircleShape,color=MaterialTheme.colorScheme.tertiaryContainer){Text("TEST",Modifier.padding(horizontal=10.dp,vertical=6.dp),color=MaterialTheme.colorScheme.onTertiaryContainer,fontSize = 14.sp,fontWeight=FontWeight.Bold)}
             }
-            Surface(shape=RoundedCornerShape(16.dp),color=MaterialTheme.colorScheme.primaryContainer) {
+            Surface(shape=RoundedCornerShape(12.dp),color=MaterialTheme.colorScheme.primaryContainer) {
                 Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {Text("LOCKED PAYMENT AMOUNT",color=MaterialTheme.colorScheme.onPrimaryContainer,fontSize=11.sp,fontWeight=FontWeight.Bold,letterSpacing=.7.sp);Text("Actual items total only",color=MaterialTheme.colorScheme.onPrimaryContainer,fontSize=13.sp)}
-                    Text(if(amountCents>0)securePeso(amountCents) else "—",color=MaterialTheme.colorScheme.onPrimaryContainer,fontSize=26.sp,fontWeight=FontWeight.Black)
+                    Column(Modifier.weight(1f)) {Text("LOCKED PAYMENT AMOUNT",color=MaterialTheme.colorScheme.onPrimaryContainer,fontSize = 14.sp,fontWeight=FontWeight.Bold,letterSpacing=.7.sp);Text("Actual items total only",color=MaterialTheme.colorScheme.onPrimaryContainer,fontSize = 14.sp)}
+                    Text(if(amountCents>0)securePeso(amountCents) else "—",color=MaterialTheme.colorScheme.onPrimaryContainer,fontSize=26.sp,fontWeight=FontWeight.Bold)
                 }
             }
         }
@@ -362,32 +362,32 @@ private fun AyooSecurePaymentHeader(amountCents:Long,testMode:Boolean) {
 
 @Composable
 private fun AyooHybridQrInfo() {
-    Surface(shape=RoundedCornerShape(16.dp),color=MaterialTheme.colorScheme.surfaceVariant.copy(alpha=.55f)) {
+    Surface(shape=RoundedCornerShape(12.dp),color=MaterialTheme.colorScheme.surfaceVariant.copy(alpha=.55f)) {
         Column(Modifier.fillMaxWidth().padding(15.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
-            Text("Hybrid QR ready",fontWeight=FontWeight.Black,fontSize=15.sp)
-            Text("Dynamic QR · embedded amount must match exactly",color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=13.sp)
-            Text("Static QR · AYOO securely supplies the locked amount",color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=13.sp)
-            Text("Markup, delivery fee and tip are never sent to the store.",color=MaterialTheme.colorScheme.primary,fontSize=12.sp,fontWeight=FontWeight.Bold)
+            Text("Hybrid QR ready",fontWeight=FontWeight.Bold,fontSize=15.sp)
+            Text("Dynamic QR · embedded amount must match exactly",color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize = 14.sp)
+            Text("Static QR · AYOO securely supplies the locked amount",color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize = 14.sp)
+            Text("Markup, delivery fee and tip are never sent to the store.",color=MaterialTheme.colorScheme.primary,fontSize = 14.sp,fontWeight=FontWeight.Bold)
         }
     }
 }
 
 @Composable
 private fun AyooPaymentStatusCard(state:String,amountCents:Long) {
-    ElevatedCard(shape=RoundedCornerShape(16.dp)) {Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically) {Column(Modifier.weight(1f)){Text("Payment status",style=MaterialTheme.typography.labelLarge);Text(state.replace('_',' '),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Black)};if(amountCents>0)Text(securePeso(amountCents),fontWeight=FontWeight.Black)}}
+    ElevatedCard(shape=RoundedCornerShape(12.dp)) {Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically) {Column(Modifier.weight(1f)){Text("Payment status",style=MaterialTheme.typography.labelLarge);Text(state.replace('_',' '),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)};if(amountCents>0)Text(securePeso(amountCents),fontWeight=FontWeight.Bold)}}
 }
 
 @Composable
 private fun AyooAuthorizationCard(a:JSONObject,busy:Boolean,onConfirm:()->Unit,onCancel:()->Unit) {
     val dynamic=a.optString("qr_mode")=="dynamic"
-    ElevatedCard(shape=RoundedCornerShape(20.dp)) {
+    ElevatedCard(shape=RoundedCornerShape(12.dp)) {
         Column(Modifier.fillMaxWidth().padding(18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-            Text("Verify store payment",fontSize=20.sp,fontWeight=FontWeight.Black)
+            Text("Verify store payment",fontSize=20.sp,fontWeight=FontWeight.Bold)
             Text(a.optString("recipient_label"),color=MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Actual items total",fontWeight=FontWeight.Bold);Text(securePeso(a.optLong("amount_cents")),fontSize=22.sp,fontWeight=FontWeight.Black,color=MaterialTheme.colorScheme.primary)}
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Actual items total",fontWeight=FontWeight.Bold);Text(securePeso(a.optLong("amount_cents")),fontSize=22.sp,fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)}
             HorizontalDivider()
-            Text(if(dynamic)"Dynamic QR · amount verified from QR" else "Static QR · AYOO will supply the locked amount",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("No markup, delivery fee or tip is included.",fontSize=12.sp,color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)
+            Text(if(dynamic)"Dynamic QR · amount verified from QR" else "Static QR · AYOO will supply the locked amount",fontSize = 14.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("No markup, delivery fee or tip is included.",fontSize = 14.sp,color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.Bold)
             Button(enabled=!busy,onClick=onConfirm,modifier=Modifier.fillMaxWidth().height(52.dp),shape=RoundedCornerShape(14.dp)){Text(if(a.optBoolean("sandbox")||a.optBoolean("simulated"))"Confirm TEST payment" else "Confirm store payment",fontWeight=FontWeight.Bold)}
             TextButton(onClick=onCancel,modifier=Modifier.align(Alignment.CenterHorizontally)){Text("Scan a different QR")}
         }
