@@ -1145,7 +1145,7 @@ private fun RiderMain(
 
     Scaffold(
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
                 RiderTab.entries.forEach { item ->
                     val selected = tab == item
                     NavigationBarItem(
@@ -1165,14 +1165,14 @@ private fun RiderMain(
                                 Icon(
                                     imageVector = icon,
                                     contentDescription = item.label,
-                                    modifier = Modifier.size(29.dp),
+                                    modifier = Modifier.size(24.dp),
                                     tint = if (selected) AyooTheme.colors.navigationActive else AyooTheme.colors.navigationInactive
                                 )
                             }
                         },
-                        label = { Text(item.label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) },
+                        label = { Text(item.label, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1) },
                         colors = NavigationBarItemDefaults.colors(
-                            indicatorColor = Color.Transparent,
+                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
                             selectedIconColor = AyooTheme.colors.navigationActive,
                             selectedTextColor = AyooTheme.colors.navigationActive,
                             unselectedIconColor = AyooTheme.colors.navigationInactive,
@@ -1337,7 +1337,7 @@ private fun RiderHomeScreen(
     ) {
         item {
             Spacer(Modifier.height(18.dp))
-            Text("AYOO Rider", fontSize = 29.sp, fontWeight = FontWeight.Black)
+            Text("AYOO Rider", fontSize = 29.sp, fontWeight = FontWeight.Bold)
             Text("Hi, ${data?.rider?.name ?: session.rider()?.name ?: "Rider"}", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         item {
@@ -1351,7 +1351,7 @@ private fun RiderHomeScreen(
                 Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = statusColor, modifier = Modifier.size(22.dp))
-                        Text(if (status == "busy") "BUSY" else if (isOnline) "ONLINE" else "OFFLINE", color = statusColor, fontWeight = FontWeight.Black, fontSize = 20.sp)
+                        Text(if (status == "busy") "BUSY" else if (isOnline) "ONLINE" else "OFFLINE", color = statusColor, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                     }
                     Text(
                         if (status == "busy") "You have an active delivery."
@@ -1359,7 +1359,7 @@ private fun RiderHomeScreen(
                         else "Go online to accept delivery jobs."
                     )
                     if(locationSync.latitude != null)
-                        Text("Live GPS active • Nationwide", fontSize = 12.sp, color = AyooGreen, fontWeight = FontWeight.Bold)
+                        Text("Live GPS active • Nationwide", fontSize = 14.sp, color = AyooGreen, fontWeight = FontWeight.Bold)
                     if (!locationSync.permissionGranted || !locationSync.gpsEnabled) {
                         TextButton(onClick = {
                             val intent = if (!locationSync.permissionGranted) Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")) else Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
@@ -1531,7 +1531,7 @@ private fun AvailableOrdersScreen(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        item { Text("Nearby jobs · within 5 km", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp) }
+        item { Text("Nearby jobs · within 5 km", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp) }
         error?.let { message -> item { ErrorCard(message) { scope.launch { load() } } } }
         if (loading) item { CenterLoading() }
         if (!loading && orders.isEmpty() && pabiliJobs.isEmpty() && pharmacyJobs.isEmpty()) {
@@ -1553,7 +1553,7 @@ private fun AvailableOrdersScreen(
             )
         }
         if (pabiliJobs.isNotEmpty()) {
-            item { Text("Pabili jobs", fontSize = 19.sp, fontWeight = FontWeight.Black, color = AyooPink) }
+            item { Text("Pabili jobs", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = AyooPink) }
             items(pabiliJobs, key = { "pabili-${it.id}" }) { job ->
                 PabiliJobCard(job) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1591,7 +1591,7 @@ private fun AvailableOrdersScreen(
             }
         }
         if (pharmacyJobs.isNotEmpty()) {
-            item { Text("Pharmacy deliveries", fontSize = 19.sp, fontWeight = FontWeight.Black, color = AyooPink) }
+            item { Text("Pharmacy deliveries", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = AyooPink) }
             items(pharmacyJobs, key = { "pharmacy-${it.id}" }) { job ->
                 PharmacyJobCard(job) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1779,7 +1779,7 @@ private fun ActiveDeliveryScreen(
     ) {
         item {
             Spacer(Modifier.height(18.dp))
-            Text(if(sharedTrip != null) "Shared delivery" else "Active delivery", fontSize = 27.sp, fontWeight = FontWeight.Black)
+            Text(if(sharedTrip != null) "Shared delivery" else "Active delivery", fontSize = 27.sp, fontWeight = FontWeight.Bold)
         }
         sharedTrip?.let { trip -> item { RiderSharedTripOverview(trip, orders) } }
         error?.let { message -> item { ErrorCard(message) { scope.launch { load() } } } }
@@ -2092,7 +2092,7 @@ private fun EarningsScreen(session: RiderSessionManager, refreshTick: Int) {
     ) {
         item {
             Spacer(Modifier.height(12.dp))
-            Text("Earnings & COD", fontSize = 30.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.onBackground)
+            Text("Earnings & COD", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
             Text("Track your earnings, COD balance and remittance.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
         }
         item { FinanceSectionTabs(section) { section = it; success = null } }
@@ -2107,36 +2107,36 @@ private fun EarningsScreen(session: RiderSessionManager, refreshTick: Int) {
                         FinanceHeroCard("Today's non-COD earnings", peso(s.todayWithdrawableEarnings), "${s.totalDeliveries} completed deliveries", AyooPink)
                     }
                     item {
-                        Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .45f))) {
+                        Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .45f))) {
                             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 FinanceValueRow("Non-COD earnings today", peso(s.todayWithdrawableEarnings))
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = .35f))
                                 FinanceValueRow("Verified GCash cashout balance", peso(s.payoutAvailable), AyooGreen)
-                                Text("COD earnings are recorded as cash kept under Recent Jobs, not added to withdrawable earnings. The verified GCash cashout balance contains only separately cleared funds.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                                Text("COD earnings are recorded as cash kept under Recent Jobs, not added to withdrawable earnings. The verified GCash cashout balance contains only separately cleared funds.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                             }
                         }
                     }
                     item {
                         Surface(
                             color = MaterialTheme.colorScheme.surface,
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .45f))
                         ) {
                             Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                                Text("My Cash Advances",fontSize = 18.sp,fontWeight = FontWeight.Black)
-                                Text("Personal money used to pay stores. Reimbursement is separate from earnings and GCash cashout.",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("My Cash Advances",fontSize = 18.sp,fontWeight = FontWeight.Bold)
+                                Text("Personal money used to pay stores. Reimbursement is separate from earnings and GCash cashout.",fontSize = 14.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                 FinanceValueRow("Pending receipt / Finance review",peso(f.cashAdvances.pendingCents/100.0),AyooOrange)
                                 FinanceValueRow("Approved, awaiting payout",peso(f.cashAdvances.approvedCents/100.0),AyooPinkDeep)
                                 FinanceValueRow("Recovered from customer COD",peso(f.cashAdvances.codOffsetCents/100.0),AyooGreen)
                                 FinanceValueRow("AYOO reimbursements paid",peso(f.cashAdvances.reimbursedCents/100.0),AyooGreen)
-                                Text("Cash-retained advances and delivery earnings are records only; they do not increase withdrawable AYOO earnings.",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Cash-retained advances and delivery earnings are records only; they do not increase withdrawable AYOO earnings.",fontSize = 14.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                                 if(f.cashAdvances.claims.isNotEmpty()) {
                                     HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=.3f))
                                     f.cashAdvances.claims.take(5).forEach { claim ->
                                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
-                                            Text("Order #${claim.orderId}",modifier=Modifier.weight(1f),color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=13.sp)
-                                            Text(claim.status.replace('_',' ').replaceFirstChar{it.uppercase()},fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1)
-                                            Text(peso(claim.amountCents/100.0),fontSize=13.sp,fontWeight=FontWeight.Bold,maxLines=1,softWrap=false)
+                                            Text("Order #${claim.orderId}",modifier=Modifier.weight(1f),color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize = 14.sp)
+                                            Text(claim.status.replace('_',' ').replaceFirstChar{it.uppercase()},fontSize = 14.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1)
+                                            Text(peso(claim.amountCents/100.0),fontSize = 14.sp,fontWeight=FontWeight.Bold,maxLines=1,softWrap=false)
                                         }
                                     }
                                 }
@@ -2155,16 +2155,16 @@ private fun EarningsScreen(session: RiderSessionManager, refreshTick: Int) {
                             f.gcashName?.takeIf { it.isNotBlank() },
                             f.gcashNumber?.takeIf { it.isNotBlank() }
                         ).joinToString(" • ")
-                        Surface(color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface, shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .55f))) {
+                        Surface(color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .55f))) {
                             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                                Text("Cashout to GCash", fontSize = 20.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.onSurface)
+                                Text("Cashout to GCash", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                                 Text("Available ${peso(s.payoutAvailable)} • Minimum ${peso(s.minimumPayout)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-                                if (s.settlementPayoutMode) Text("TEST accounting earnings: ${peso(s.accountingEligibleEarnings)}. These are not yet cash-backed or available to withdraw.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                                if (s.settlementPayoutMode) Text("TEST accounting earnings: ${peso(s.accountingEligibleEarnings)}. These are not yet cash-backed or available to withdraw.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                                 Text(
                                     if (savedGcash.isBlank()) "Save your GCash details in Account first."
                                     else "Destination: $savedGcash",
                                     color = if (savedGcash.isBlank()) MaterialTheme.colorScheme.error else AyooGreen,
-                                    fontSize = 12.sp,
+                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                                 OutlinedTextField(payoutAmount, { payoutAmount = it.filter { ch -> ch.isDigit() || ch == '.' }; error = null }, label = { Text("Cashout amount") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth(), colors = ayooOutlinedTextFieldColors())
@@ -2192,7 +2192,7 @@ private fun EarningsScreen(session: RiderSessionManager, refreshTick: Int) {
                                     modifier = Modifier.fillMaxWidth().height(50.dp),
                                     shape = RoundedCornerShape(14.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = AyooPinkDeep)
-                                ) { Text(if (payoutSubmitting) "Submitting…" else "Withdraw to GCash", fontWeight = FontWeight.Black) }
+                                ) { Text(if (payoutSubmitting) "Submitting…" else "Withdraw to GCash", fontWeight = FontWeight.Bold) }
                                 WalletLaunchButton(session.token, "Secure cashout")
                             }
                         }
@@ -2200,10 +2200,10 @@ private fun EarningsScreen(session: RiderSessionManager, refreshTick: Int) {
                 }
                 FinanceSection.BALANCE -> {
                     item {
-                        Surface(color = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurfaceVariant, shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, AyooGreen.copy(alpha = .35f))) {
+                        Surface(color = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurfaceVariant, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, AyooGreen.copy(alpha = .35f))) {
                             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                                Text("Available COD capacity", fontSize = 22.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(peso(s.availableCodCapacity), fontSize = 40.sp, fontWeight = FontWeight.Black, color = AyooGreen)
+                                Text("Available COD capacity", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(peso(s.availableCodCapacity), fontSize = 40.sp, fontWeight = FontWeight.Bold, color = AyooGreen)
                                 if (!s.codCreditAllocation) FinanceValueRow("Funded COD reserve", peso(s.fundedCodReserve))
                                 if (s.codReserveGap > 0) FinanceValueRow("Reserve still to refill", peso(s.codReserveGap), AyooOrange)
                                 FinanceValueRow("COD limit", peso(s.codLimit))
@@ -2225,16 +2225,16 @@ private fun EarningsScreen(session: RiderSessionManager, refreshTick: Int) {
                                 if (s.codPending > 0) FinanceValueRow("Awaiting receipt confirmation", peso(s.codPending))
                                 Text("Pay the full balance or enter a smaller amount. Capacity returns only after PayMongo confirms the payment.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                                 Button(onClick = { codPaymentAmount = String.format(Locale.US,"%.2f",s.requestableRemittance);codRequestKey=UUID.randomUUID().toString().replace("-","");topupDialogVisible = true }, enabled = !topupSubmitting && s.requestableRemittance >= 20.0, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = AyooPinkDeep)) {
-                                    Text(if (s.requestableRemittance > 0) "Pay COD Balance" else "COD balance is paid", fontSize = 16.sp, fontWeight = FontWeight.Black)
+                                    Text(if (s.requestableRemittance > 0) "Pay COD Balance" else "COD balance is paid", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                                 }
-                                if (s.requestableRemittance in 0.01..19.99) Text("PayMongo minimum is ₱20. This small balance will remain visible until it can be combined with another COD payment or settled through AYOO support.", color = AyooOrange, fontSize = 12.sp)
+                                if (s.requestableRemittance in 0.01..19.99) Text("PayMongo minimum is ₱20. This small balance will remain visible until it can be combined with another COD payment or settled through AYOO support.", color = AyooOrange, fontSize = 14.sp)
                             }
                         }
                     } else item {
-                        Surface(color = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurfaceVariant, shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, AyooOrange.copy(alpha = .4f))) {
+                        Surface(color = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurfaceVariant, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, AyooOrange.copy(alpha = .4f))) {
                             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                                Text("Top up COD allocation", fontSize = 22.sp, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(peso(s.codReserveGap), fontSize = 38.sp, fontWeight = FontWeight.Black, color = AyooTheme.colors.warning)
+                                Text("Top up COD allocation", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(peso(s.codReserveGap), fontSize = 38.sp, fontWeight = FontWeight.Bold, color = AyooTheme.colors.warning)
                                 Text("Exact amount needed to restore your ${peso(s.codLimit)} COD allocation.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                                 FinanceValueRow("COD cash on hand", peso(s.cashOnHand))
                                 Text("Collected ${peso(s.codCollected)} • Remitted ${peso(s.codRemitted)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
@@ -2245,7 +2245,7 @@ private fun EarningsScreen(session: RiderSessionManager, refreshTick: Int) {
                                     modifier = Modifier.fillMaxWidth().height(50.dp),
                                     shape = RoundedCornerShape(14.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                                ) { Text(if (s.codReserveGap > 0) "Top up ${peso(s.codReserveGap)}" else "COD allocation is full", fontSize = 16.sp, fontWeight = FontWeight.Black) }
+                                ) { Text(if (s.codReserveGap > 0) "Top up ${peso(s.codReserveGap)}" else "COD allocation is full", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
                             }
                         }
                     }
@@ -2271,9 +2271,9 @@ private fun EarningsScreen(session: RiderSessionManager, refreshTick: Int) {
                         }
                     }
                     item {
-                        Surface(color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface, shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp,MaterialTheme.colorScheme.outline.copy(alpha=.55f))) {
+                        Surface(color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp,MaterialTheme.colorScheme.outline.copy(alpha=.55f))) {
                             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("Performance insights", fontSize = 18.sp, fontWeight = FontWeight.Black)
+                                Text("Performance insights", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                                 Text("Complete accepted jobs safely and on time to keep your acceptance and completion records strong.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                             }
                         }
@@ -2289,7 +2289,7 @@ private fun EarningsScreen(session: RiderSessionManager, refreshTick: Int) {
                                     shape = RoundedCornerShape(12.dp),
                                     color = if (selected) AyooPinkDeep else MaterialTheme.colorScheme.surface,
                                     border = BorderStroke(1.dp, if (selected) AyooPinkDeep else AyooOutline)
-                                ) { Text(label, Modifier.padding(vertical = 11.dp), textAlign = TextAlign.Center, color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                                ) { Text(label, Modifier.padding(vertical = 11.dp), textAlign = TextAlign.Center, color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
                             }
                         }
                     }
@@ -2299,13 +2299,13 @@ private fun EarningsScreen(session: RiderSessionManager, refreshTick: Int) {
                     if (shown.isEmpty()) item { EmptyCard("No matching completed deliveries yet.") }
                     items(shown, key = { "delivery-${it.orderNo}" }) { delivery -> FinanceDeliveryRow(delivery) }
                     if (f.payouts.isNotEmpty()) {
-                        item { Text("Cashout history", fontSize = 18.sp, fontWeight = FontWeight.Black) }
+                        item { Text("Cashout history", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
                         items(f.payouts, key = { "payout-${it.id}" }) { payout ->
                             FinanceHistoryRow("GCash cashout", payout.requestedAt, peso(payout.amount), payout.status)
                         }
                     }
                     if (f.remittances.isNotEmpty()) {
-                        item { Text("COD remittance history", fontSize = 18.sp, fontWeight = FontWeight.Black) }
+                        item { Text("COD remittance history", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
                         items(f.remittances, key = { "remittance-${it.id}" }) { remittance ->
                             FinanceHistoryRow("Remittance #${remittance.id}", remittance.submittedAt, peso(remittance.amount), remittance.status)
                         }
@@ -2319,7 +2319,7 @@ private fun EarningsScreen(session: RiderSessionManager, refreshTick: Int) {
     if (topupDialogVisible && data != null) {
         AlertDialog(
             onDismissRequest = { if (!topupSubmitting) topupDialogVisible = false },
-            title = { Text(if(data.summary.codCreditAllocation) "Pay COD Balance" else "Top up COD allocation", fontSize = 22.sp, fontWeight = FontWeight.Black) },
+            title = { Text(if(data.summary.codCreditAllocation) "Pay COD Balance" else "Top up COD allocation", fontSize = 22.sp, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if(data.summary.codCreditAllocation) {
@@ -2328,17 +2328,17 @@ private fun EarningsScreen(session: RiderSessionManager, refreshTick: Int) {
                         TextButton(onClick={codPaymentAmount=String.format(Locale.US,"%.2f",data.summary.requestableRemittance);codRequestKey=UUID.randomUUID().toString().replace("-","")}){Text("Pay full balance ${peso(data.summary.requestableRemittance)}",fontWeight=FontWeight.Bold)}
                         Text("Choose payment method", fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         val paymentLabels=mapOf("gcash" to "GCash","paymaya" to "Maya","qrph" to "QR Ph","card" to "Debit / Credit Card","grab_pay" to "GrabPay","shopee_pay" to "ShopeePay","dob" to "BPI Online","dob_ubp" to "UnionBank Online")
-                        if(codPaymentMethods.isEmpty()) Text("Payment methods are temporarily unavailable. Refresh and try again.",color=MaterialTheme.colorScheme.error,fontSize=13.sp)
+                        if(codPaymentMethods.isEmpty()) Text("Payment methods are temporarily unavailable. Refresh and try again.",color=MaterialTheme.colorScheme.error,fontSize = 14.sp)
                         codPaymentMethods.forEachIndexed { index, method ->
-                            if(index==0) Button(onClick={startCodTopup(method)},enabled=!topupSubmitting,modifier=Modifier.fillMaxWidth().height(50.dp)){Text(paymentLabels[method]?:method,fontSize=16.sp,fontWeight=FontWeight.Black)}
-                            else OutlinedButton(onClick={startCodTopup(method)},enabled=!topupSubmitting,modifier=Modifier.fillMaxWidth().height(50.dp)){Text(paymentLabels[method]?:method,fontSize=16.sp,fontWeight=FontWeight.Black)}
+                            if(index==0) Button(onClick={startCodTopup(method)},enabled=!topupSubmitting,modifier=Modifier.fillMaxWidth().height(50.dp)){Text(paymentLabels[method]?:method,fontSize=16.sp,fontWeight=FontWeight.Bold)}
+                            else OutlinedButton(onClick={startCodTopup(method)},enabled=!topupSubmitting,modifier=Modifier.fillMaxWidth().height(50.dp)){Text(paymentLabels[method]?:method,fontSize=16.sp,fontWeight=FontWeight.Bold)}
                         }
                     } else {
                         Text("Amount needed", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
-                        Text(peso(data.summary.codReserveGap), color = MaterialTheme.colorScheme.primary, fontSize = 34.sp, fontWeight = FontWeight.Black)
+                        Text(peso(data.summary.codReserveGap), color = MaterialTheme.colorScheme.primary, fontSize = 34.sp, fontWeight = FontWeight.Bold)
                         Text("Choose how to fund your COD allocation.", fontSize = 15.sp)
-                        Button(onClick = { startCodTopup("ayoo_pay") }, enabled = !topupSubmitting, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("AYOO Pay", fontSize = 16.sp, fontWeight = FontWeight.Black) }
-                        OutlinedButton(onClick = { startCodTopup("gcash") }, enabled = !topupSubmitting, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("GCash", fontSize = 16.sp, fontWeight = FontWeight.Black) }
+                        Button(onClick = { startCodTopup("ayoo_pay") }, enabled = !topupSubmitting, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("AYOO Pay", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+                        OutlinedButton(onClick = { startCodTopup("gcash") }, enabled = !topupSubmitting, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("GCash", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
                     }
                     if (topupSubmitting) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { CircularProgressIndicator(Modifier.size(28.dp)) }
                 }
@@ -2361,8 +2361,8 @@ private fun FinanceSectionTabs(selected: FinanceSection, onSelected: (FinanceSec
                 border = BorderStroke(1.dp, if (active) AyooPink.copy(alpha = .45f) else Color.Transparent)
             ) {
                 Column(Modifier.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(item.symbol, color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 21.sp, fontWeight = FontWeight.Black)
-                    Text(item.label, color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(item.symbol, color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                    Text(item.label, color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     Box(Modifier.fillMaxWidth(.55f).height(2.dp).background(if (active) AyooPink else Color.Transparent))
                 }
             }
@@ -2372,12 +2372,12 @@ private fun FinanceSectionTabs(selected: FinanceSection, onSelected: (FinanceSec
 
 @Composable
 private fun FinanceHeroCard(title: String, value: String, subtitle: String, accent: Color, symbol: String = "₱") {
-    Surface(color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface, shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .55f))) {
+    Surface(color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .55f))) {
         Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Surface(Modifier.size(58.dp), shape = CircleShape, color = accent.copy(alpha = .12f)) { Box(contentAlignment = Alignment.Center) { Text(symbol, color = accent, fontSize = 25.sp, fontWeight = FontWeight.Black) } }
+            Surface(Modifier.size(58.dp), shape = CircleShape, color = accent.copy(alpha = .12f)) { Box(contentAlignment = Alignment.Center) { Text(symbol, color = accent, fontSize = 25.sp, fontWeight = FontWeight.Bold) } }
             Column(Modifier.weight(1f)) {
                 Text(title, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
-                Text(value, color = accent, fontSize = 34.sp, fontWeight = FontWeight.Black)
+                Text(value, color = accent, fontSize = 34.sp, fontWeight = FontWeight.Bold)
                 Text(subtitle, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp)
             }
         }
@@ -2386,10 +2386,10 @@ private fun FinanceHeroCard(title: String, value: String, subtitle: String, acce
 
 @Composable
 private fun FinanceMetricCard(title: String, value: String, modifier: Modifier = Modifier) {
-    Surface(modifier, color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .55f))) {
+    Surface(modifier, color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .55f))) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 13.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1)
-            Text(value, color = MaterialTheme.colorScheme.onSurface, fontSize = 18.sp, fontWeight = FontWeight.Black, maxLines = 1)
+            Text(title, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, maxLines = 1)
+            Text(value, color = MaterialTheme.colorScheme.onSurface, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         }
     }
 }
@@ -2417,7 +2417,7 @@ private fun FinanceValueRow(label: String, value: String, valueColor: Color? = n
             modifier = Modifier.widthIn(min = 80.dp),
             color = valueColor ?: MaterialTheme.colorScheme.onSurface,
             fontSize = 14.sp,
-            fontWeight = FontWeight.Black,
+            fontWeight = FontWeight.Bold,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
@@ -2428,20 +2428,20 @@ private fun FinanceValueRow(label: String, value: String, valueColor: Color? = n
 
 @Composable
 private fun FinanceDeliveryRow(delivery: com.jcdevstudio.ayooriderapp.model.RiderFinanceDelivery) {
-    Surface(color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface, shape = RoundedCornerShape(16.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .55f))) {
+    Surface(color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .55f))) {
         Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
             if (!delivery.storeLogoUrl.isNullOrBlank()) RiderRemoteImage(delivery.storeLogoUrl, Modifier.size(46.dp).clip(CircleShape))
-            else Surface(Modifier.size(46.dp), shape = CircleShape, color = AyooPinkSoft) { Box(contentAlignment = Alignment.Center) { Text(delivery.storeName.take(2).uppercase(), color = AyooPinkDeep, fontWeight = FontWeight.Black) } }
+            else Surface(Modifier.size(46.dp), shape = CircleShape, color = AyooPinkSoft) { Box(contentAlignment = Alignment.Center) { Text(delivery.storeName.take(2).uppercase(), color = AyooPinkDeep, fontWeight = FontWeight.Bold) } }
             Column(Modifier.weight(1f)) {
-                Text(delivery.orderNo, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                Text(delivery.storeName, color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(delivery.paymentMethod.uppercase(Locale.getDefault()) + if (delivery.codCollected > 0) " • ${peso(delivery.codCollected)}" else "", color = if (delivery.paymentMethod.equals("cod", true)) AyooPinkDeep else AyooPurple, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(delivery.orderNo, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                Text(delivery.storeName, color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(delivery.paymentMethod.uppercase(Locale.getDefault()) + if (delivery.codCollected > 0) " • ${peso(delivery.codCollected)}" else "", color = if (delivery.paymentMethod.equals("cod", true)) AyooPinkDeep else AyooPurple, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text("+${peso(delivery.deliveryFee)} gross", color = AyooGreen, fontSize = 15.sp, fontWeight = FontWeight.Black)
-                if (delivery.earningsAppliedToCod > 0) Text(if (delivery.paymentMethod.equals("cod", true)) "${peso(delivery.earningsAppliedToCod)} kept from COD cash" else "${peso(delivery.earningsAppliedToCod)} paid to old COD", color = AyooPinkDeep, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Text("${peso(delivery.withdrawableEarning)} available", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Text(delivery.deliveredAt, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, maxLines = 1)
+                Text("+${peso(delivery.deliveryFee)} gross", color = AyooGreen, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                if (delivery.earningsAppliedToCod > 0) Text(if (delivery.paymentMethod.equals("cod", true)) "${peso(delivery.earningsAppliedToCod)} kept from COD cash" else "${peso(delivery.earningsAppliedToCod)} paid to old COD", color = AyooPinkDeep, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text("${peso(delivery.withdrawableEarning)} available", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(delivery.deliveredAt, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1)
             }
         }
     }
@@ -2451,8 +2451,8 @@ private fun FinanceDeliveryRow(delivery: com.jcdevstudio.ayooriderapp.model.Ride
 private fun FinanceHistoryRow(title: String, date: String, amount: String, status: String) {
     Surface(color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
         Row(Modifier.fillMaxWidth().padding(13.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Column(Modifier.weight(1f)) { Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold); Text(date, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp) }
-            Column(horizontalAlignment = Alignment.End) { Text(amount, fontWeight = FontWeight.Black); Text(status.uppercase(Locale.getDefault()), color = if (status in listOf("paid", "confirmed")) AyooGreen else AyooOrange, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+            Column(Modifier.weight(1f)) { Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold); Text(date, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp) }
+            Column(horizontalAlignment = Alignment.End) { Text(amount, fontWeight = FontWeight.Bold); Text(status.uppercase(Locale.getDefault()), color = if (status in listOf("paid", "confirmed")) AyooGreen else AyooOrange, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
         }
     }
 }
@@ -2490,7 +2490,7 @@ private fun LegacyEarningsScreen(session: RiderSessionManager, refreshTick: Int)
     ) {
         item {
             Spacer(Modifier.height(18.dp))
-            Text("Earnings & COD", fontSize = 27.sp, fontWeight = FontWeight.Black)
+            Text("Earnings & COD", fontSize = 27.sp, fontWeight = FontWeight.Bold)
             Text("Delivery earnings, performance and cash remittance.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         error?.let { message -> item { ErrorCard(message) { scope.launch { load() } } } }
@@ -2502,7 +2502,7 @@ private fun LegacyEarningsScreen(session: RiderSessionManager, refreshTick: Int)
                 Card(colors = CardDefaults.cardColors(containerColor = AyooPinkSoft), shape = RoundedCornerShape(8.dp)) {
                     Column(Modifier.fillMaxWidth().padding(20.dp)) {
                         Text("Today's earnings", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(peso(s.todayEarnings), fontSize = 34.sp, fontWeight = FontWeight.Black, color = AyooPink)
+                        Text(peso(s.todayEarnings), fontSize = 34.sp, fontWeight = FontWeight.Bold, color = AyooPink)
                         Text("${s.totalDeliveries} total completed deliveries")
                     }
                 }
@@ -2518,13 +2518,13 @@ private fun LegacyEarningsScreen(session: RiderSessionManager, refreshTick: Int)
                 Card(colors = CardDefaults.cardColors(containerColor = AyooPinkSoft), shape = RoundedCornerShape(8.dp)) {
                     Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Earnings cashout", fontWeight = FontWeight.Bold)
-                        Text("Available ${peso(s.payoutAvailable)} • minimum ${peso(s.minimumPayout)}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (s.payoutReserved > 0) Text("Pending / approved: ${peso(s.payoutReserved)}", fontSize = 12.sp, color = AyooOrange)
+                        Text("Available ${peso(s.payoutAvailable)} • minimum ${peso(s.minimumPayout)}", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (s.payoutReserved > 0) Text("Pending / approved: ${peso(s.payoutReserved)}", fontSize = 14.sp, color = AyooOrange)
                         val savedGcash = listOfNotNull(f.gcashName?.takeIf { it.isNotBlank() }, f.gcashNumber?.takeIf { it.isNotBlank() }).joinToString(" • ")
                         if (savedGcash.isBlank()) {
-                            Text("Save your GCash account first in Account → Cashout GCash.", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                            Text("Save your GCash account first in Account → Cashout GCash.", fontSize = 14.sp, color = MaterialTheme.colorScheme.error)
                         } else {
-                            Text("Cashout destination: $savedGcash", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AyooGreen)
+                            Text("Cashout destination: $savedGcash", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AyooGreen)
                         }
                         OutlinedTextField(payoutAmount, { payoutAmount = it.filter { ch -> ch.isDigit() || ch == '.' }; error = null; success = null }, label = { Text("Cashout amount") }, supportingText = { Text("Minimum ${peso(s.minimumPayout)} up to your available earnings.") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth(), colors = ayooOutlinedTextFieldColors())
                         OutlinedTextField(payoutNote, { payoutNote = it.take(300) }, label = { Text("Note (optional)") }, modifier = Modifier.fillMaxWidth(), colors = ayooOutlinedTextFieldColors())
@@ -2558,23 +2558,23 @@ private fun LegacyEarningsScreen(session: RiderSessionManager, refreshTick: Int)
                 Card(colors = CardDefaults.cardColors(containerColor = if(s.codRestricted) AyooTheme.colors.errorSurface else AyooTheme.colors.successSurface), shape = RoundedCornerShape(8.dp)) {
                     Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         Text("Available COD balance", fontWeight = FontWeight.Bold)
-                        Text(peso(s.availableCodCapacity), fontSize = 34.sp, fontWeight = FontWeight.Black, color = if(s.codRestricted)MaterialTheme.colorScheme.error else AyooGreen)
+                        Text(peso(s.availableCodCapacity), fontSize = 34.sp, fontWeight = FontWeight.Bold, color = if(s.codRestricted)MaterialTheme.colorScheme.error else AyooGreen)
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                            Text("Funded COD reserve",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(peso(s.fundedCodReserve),fontSize=12.sp,fontWeight=FontWeight.Bold)
+                            Text("Funded COD reserve",fontSize = 14.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(peso(s.fundedCodReserve),fontSize = 14.sp,fontWeight=FontWeight.Bold)
                         }
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                            Text("COD limit",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(peso(s.codLimit),fontSize=12.sp,fontWeight=FontWeight.Bold)
+                            Text("COD limit",fontSize = 14.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(peso(s.codLimit),fontSize = 14.sp,fontWeight=FontWeight.Bold)
                         }
                         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
-                            Text("Active COD exposure",fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(peso(s.activeCodExposure),fontSize=12.sp,fontWeight=FontWeight.Bold)
+                            Text("Active COD exposure",fontSize = 14.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(peso(s.activeCodExposure),fontSize = 14.sp,fontWeight=FontWeight.Bold)
                         }
-                        if(s.codRestricted)Text("COD restricted: ${s.codRestrictionReason ?: "Admin review required"}",fontSize=12.sp,color=MaterialTheme.colorScheme.error,fontWeight=FontWeight.Bold)
-                        if(s.overdueCodAmount>0)Text("Overdue remittance: ${peso(s.overdueCodAmount)}",fontSize=12.sp,color=MaterialTheme.colorScheme.error)
-                        if(s.legacyUnreconciledCod>0)Text("Unreconciled previous COD: ${peso(s.legacyUnreconciledCod)}",fontSize=12.sp,color=AyooOrange)
-                        Text("A COD job can be accepted only when its total is within this available balance.",fontSize=11.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                        if(s.codRestricted)Text("COD restricted: ${s.codRestrictionReason ?: "Admin review required"}",fontSize = 14.sp,color=MaterialTheme.colorScheme.error,fontWeight=FontWeight.Bold)
+                        if(s.overdueCodAmount>0)Text("Overdue remittance: ${peso(s.overdueCodAmount)}",fontSize = 14.sp,color=MaterialTheme.colorScheme.error)
+                        if(s.legacyUnreconciledCod>0)Text("Unreconciled previous COD: ${peso(s.legacyUnreconciledCod)}",fontSize = 14.sp,color=AyooOrange)
+                        Text("A COD job can be accepted only when its total is within this available balance.",fontSize = 13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -2582,9 +2582,9 @@ private fun LegacyEarningsScreen(session: RiderSessionManager, refreshTick: Int)
                 Card(colors = CardDefaults.cardColors(containerColor = AyooTheme.colors.warningSurface), shape = RoundedCornerShape(8.dp)) {
                     Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("COD cash on hand", fontWeight = FontWeight.Bold)
-                        Text(peso(s.cashOnHand), fontSize = 30.sp, fontWeight = FontWeight.Black, color = AyooOrange)
-                        Text("Collected ${peso(s.codCollected)} • Confirmed remitted ${peso(s.codRemitted)}", fontSize = 12.sp)
-                        if (s.codPending > 0) Text("Pending admin confirmation: ${peso(s.codPending)}", fontSize = 12.sp, color = AyooOrange)
+                        Text(peso(s.cashOnHand), fontSize = 30.sp, fontWeight = FontWeight.Bold, color = AyooOrange)
+                        Text("Collected ${peso(s.codCollected)} • Confirmed remitted ${peso(s.codRemitted)}", fontSize = 14.sp)
+                        if (s.codPending > 0) Text("Pending admin confirmation: ${peso(s.codPending)}", fontSize = 14.sp, color = AyooOrange)
                         if (s.requestableRemittance > 0) {
                             HorizontalDivider()
                             Text("Submit COD remittance", fontWeight = FontWeight.Bold)
@@ -2650,10 +2650,10 @@ private fun LegacyEarningsScreen(session: RiderSessionManager, refreshTick: Int)
                     Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f)) {
                             Text(d.orderNo, fontWeight = FontWeight.Bold)
-                            Text(d.storeName, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(d.paymentMethod.uppercase(Locale.getDefault()) + if (d.codCollected > 0) " • COD ${peso(d.codCollected)}" else "", fontSize = 12.sp)
+                            Text(d.storeName, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(d.paymentMethod.uppercase(Locale.getDefault()) + if (d.codCollected > 0) " • COD ${peso(d.codCollected)}" else "", fontSize = 14.sp)
                         }
-                        Text("+${peso(d.deliveryFee)}", fontWeight = FontWeight.Black, color = AyooGreen)
+                        Text("+${peso(d.deliveryFee)}", fontWeight = FontWeight.Bold, color = AyooGreen)
                     }
                 }
             }
@@ -2664,12 +2664,12 @@ private fun LegacyEarningsScreen(session: RiderSessionManager, refreshTick: Int)
                         Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             Column(Modifier.weight(1f)) {
                                 Text("${r.payoutMethod} • ${r.payoutAccount}", fontWeight = FontWeight.Bold)
-                                Text(r.requestedAt, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                r.adminNote?.let { Text(it, fontSize = 12.sp) }
+                                Text(r.requestedAt, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                r.adminNote?.let { Text(it, fontSize = 14.sp) }
                             }
                             Column(horizontalAlignment = Alignment.End) {
-                                Text(peso(r.amount), fontWeight = FontWeight.Black)
-                                Text(r.status.uppercase(Locale.getDefault()), fontSize = 11.sp, color = if (r.status == "paid") AyooGreen else if (r.status == "rejected") MaterialTheme.colorScheme.error else AyooOrange)
+                                Text(peso(r.amount), fontWeight = FontWeight.Bold)
+                                Text(r.status.uppercase(Locale.getDefault()), fontSize = 13.sp, color = if (r.status == "paid") AyooGreen else if (r.status == "rejected") MaterialTheme.colorScheme.error else AyooOrange)
                             }
                         }
                     }
@@ -2682,12 +2682,12 @@ private fun LegacyEarningsScreen(session: RiderSessionManager, refreshTick: Int)
                         Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             Column(Modifier.weight(1f)) {
                                 Text("Remittance #${r.id}", fontWeight = FontWeight.Bold)
-                                Text(r.submittedAt, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                r.adminNote?.let { Text(it, fontSize = 12.sp) }
+                                Text(r.submittedAt, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                r.adminNote?.let { Text(it, fontSize = 14.sp) }
                             }
                             Column(horizontalAlignment = Alignment.End) {
-                                Text(peso(r.amount), fontWeight = FontWeight.Black)
-                                Text(r.status.uppercase(Locale.getDefault()), fontSize = 11.sp, color = if (r.status == "confirmed") AyooGreen else if (r.status == "rejected") MaterialTheme.colorScheme.error else AyooOrange)
+                                Text(peso(r.amount), fontWeight = FontWeight.Bold)
+                                Text(r.status.uppercase(Locale.getDefault()), fontSize = 13.sp, color = if (r.status == "confirmed") AyooGreen else if (r.status == "rejected") MaterialTheme.colorScheme.error else AyooOrange)
                             }
                         }
                     }
@@ -2765,7 +2765,7 @@ private fun RiderAccountScreen(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 AyooProfilePhoto(profilePhoto, 76.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(name.ifBlank { "AYOO Rider" }, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                    Text(name.ifBlank { "AYOO Rider" }, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                     Text(email.ifBlank { "No email" }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                     Text(phone.ifBlank { "No cellphone" }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                     Text("★ ${String.format(Locale.US, "%.1f", riderRating)}  •  $ratingCount customer ratings", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
@@ -2781,17 +2781,17 @@ private fun RiderAccountScreen(
         item {
             Card(shape = RoundedCornerShape(10.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FinanceValueRow("Firstname / Lastname", name.ifBlank { "—" })
+                    FinanceValueRow("Full name", name.ifBlank { "—" })
                     FinanceValueRow("Email", email.ifBlank { "—" })
                     FinanceValueRow("Cellphone", phone.ifBlank { "—" })
                     FinanceValueRow("Vehicle", vehicleType.ifBlank { "—" })
                     FinanceValueRow("Plate number", vehiclePlate.ifBlank { "—" })
                     Text("Shopping device approval", style = MaterialTheme.typography.titleSmall)
-                    Text("Share this installation code with AYOO Admin before testing Smart Pabili.", style = MaterialTheme.typography.bodySmall)
+                    Text("Share this code with AYOO Admin for device approval.", style = MaterialTheme.typography.bodySmall)
                     OutlinedButton(onClick = {
                         val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                         clipboard.setPrimaryClip(android.content.ClipData.newPlainText("AYOO shopping device approval", securePabiliDevice(context)))
-                    }) { Text("Copy shopping device approval code") }
+                    }) { Text("Copy device code") }
                 }
             }
         }
@@ -2830,14 +2830,14 @@ private fun RiderSettingsScreen(
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = onBack) { Text("‹ Back", fontSize = 17.sp) }
-                Text("Settings", fontSize = 28.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(start = 8.dp))
+                Text("Settings", fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
             }
         }
         item {
-            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Card(shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Appearance", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    Text("Choose how AYOO Rider looks. Your choice is saved on this phone.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                    Text("Choose your display mode.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                     listOf(
                         AyooThemeMode.LIGHT to "Light",
                         AyooThemeMode.DARK to "Dark",
@@ -2859,11 +2859,11 @@ private fun RiderSettingsScreen(
             }
         }
         item {
-            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Card(shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Auto Accept", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                        Text("Let AYOO assign the highest-ranked eligible booking automatically", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                        Text("Accept eligible bookings automatically", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                     }
                     Switch(
                         checked = autoAcceptEnabled,
@@ -2877,8 +2877,8 @@ private fun RiderSettingsScreen(
             }
         }
         item {
-            Text("Default map", fontWeight = FontWeight.Black, fontSize = 18.sp)
-            Text("Tap any store or customer address, or the navigation icon. Opens Google Maps or Waze externally, never in-app guidance.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+            Text("Default map", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            Text("Choose the app for pickup and delivery navigation.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
         }
         items(listOf("ask" to "Ask me each time (Default)", "google" to "Google Maps", "waze" to "Waze")) { option ->
             Surface(
@@ -2892,7 +2892,7 @@ private fun RiderSettingsScreen(
                         onClick = { onDefaultNavigationChanged(option.first) },
                         colors = RadioButtonDefaults.colors(selectedColor = AyooTheme.colors.switchChecked)
                     )
-                    Text(option.second, fontWeight = if (defaultNavigation == option.first) FontWeight.Black else FontWeight.Medium, modifier = Modifier.padding(start = 8.dp))
+                    Text(option.second, fontWeight = if (defaultNavigation == option.first) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.padding(start = 8.dp))
                 }
             }
         }
@@ -2917,11 +2917,11 @@ private fun DeliveryCard(
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(order.orderNo, fontWeight = FontWeight.Black, fontSize = 17.sp)
-                    Text(order.statusLabel, color = AyooPink, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text(order.orderNo, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(order.statusLabel, color = AyooPink, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("Earn ${peso(order.riderEarning)}", fontWeight = FontWeight.Black, color = AyooGreen, fontSize = 17.sp)
+                    Text("Earn ${peso(order.riderEarning)}", fontWeight = FontWeight.Bold, color = AyooGreen, fontSize = 17.sp)
                 }
             }
             HorizontalDivider()
@@ -2972,7 +2972,7 @@ private fun DeliveryCard(
                 Text("Items", fontWeight = FontWeight.Bold)
                 order.items.forEach { item ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column(modifier=Modifier.weight(1f)){Text("${item.quantityDecimal ?: item.quantity.toDouble()}× ${item.name}",fontSize=15.sp);item.configurationSummary?.let{Text(it,fontSize=11.sp,color=Color.Gray)}}
+                        Column(modifier=Modifier.weight(1f)){Text("${item.quantityDecimal ?: item.quantity.toDouble()}× ${item.name}",fontSize=15.sp);item.configurationSummary?.let{Text(it,fontSize = 13.sp,color=Color.Gray)}}
                         Text(peso(item.lineTotal), fontSize = 15.sp)
                     }
                 }
@@ -2987,47 +2987,42 @@ private fun DeliveryCard(
 private fun ReadyPickupCompactCard(order: RiderOrder, accepting: Boolean, onDetails: () -> Unit, onAccept: () -> Unit) {
     val navigateAddress = rememberRiderAddressNavigation()
     Card(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(onClick = onDetails),
-        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 4.dp),
-        border = BorderStroke(1.dp, AyooPink.copy(alpha = .35f))
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("Your earnings", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                    Text(peso(order.riderEarning), color = MaterialTheme.colorScheme.onSurface, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                }
+                val cod = order.paymentMethod.equals("cod", true)
+                Surface(color = if (cod) AyooTheme.colors.warningSurface else AyooTheme.colors.successSurface, shape = RoundedCornerShape(8.dp)) {
+                    Text(if (cod) "COD " + peso(order.codCollectAmount) else "Paid", modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp), color = if (cod) AyooTheme.colors.warning else AyooGreen, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Text("Pickup", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 val logo = order.store.logoUrl
-                if (logo != null) RiderRemoteImage(logo, Modifier.size(50.dp).clip(RoundedCornerShape(13.dp)))
-                else Surface(Modifier.size(50.dp), shape = RoundedCornerShape(13.dp), color = AyooPinkSoft) { Box(contentAlignment = Alignment.Center) { Text(order.store.name.trim().take(2).uppercase().ifBlank { "ST" }, color = AyooPinkDeep, fontWeight = FontWeight.Black) } }
-                Column(Modifier.padding(start = 10.dp).weight(1f)) {
-                    Text(order.store.name, color = MaterialTheme.colorScheme.onSurface, fontSize = 17.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(order.store.address.ifBlank { "Store address not set" } + "  ↗",
-                        color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clickable { navigateAddress("Pickup: ${order.store.name}",order.store.address,order.store.latitude,order.store.longitude) },
-                        fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Surface(color = if (order.paymentMethod == "cod") AyooTheme.colors.warningSurface else AyooTheme.colors.successSurface, shape = RoundedCornerShape(999.dp)) { Text(if (order.paymentMethod == "cod") "COD • ${peso(order.codCollectAmount)}" else "PAID", modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp), color = if (order.paymentMethod == "cod") AyooTheme.colors.warning else AyooGreen, fontSize = 11.sp, fontWeight = FontWeight.Black) }
-                    Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(999.dp)) { Text("${formatCompactKm(order.riderToStoreKm)} • from you", modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp), color = AyooMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+                if (logo != null) RiderRemoteImage(logo, Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)))
+                Column(Modifier.weight(1f)) {
+                    ReadyPickupRouteLine(AyooGreen, order.store.name, order.store.address.ifBlank { "Store address not set" }, formatCompactKm(order.riderToStoreKm)) {
+                        navigateAddress("Pickup: ${order.store.name}", order.store.address, order.store.latitude, order.store.longitude)
+                    }
                 }
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.size(50.dp, 42.dp), horizontalAlignment = Alignment.CenterHorizontally) { Text("⋮", color = MaterialTheme.colorScheme.outline, fontSize = 20.sp, fontWeight = FontWeight.Black); Box(Modifier.size(12.dp).clip(CircleShape).background(AyooPurple)) }
-                Column(Modifier.padding(start = 10.dp).weight(1f)) {
-                    Text(order.customer.name.ifBlank { "Customer" }, color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(order.deliveryAddress + "  ↗",
-                        color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clickable { navigateAddress("Deliver to customer",order.deliveryAddress,order.deliveryLatitude,order.deliveryLongitude) },
-                        fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(999.dp)) { Text("${formatCompactKm(order.storeToCustomerKm)} • from pickup", modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = AyooMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold) }
+            Text("Drop-off", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            ReadyPickupRouteLine(AyooPurple, order.customer.name.ifBlank { "Customer" }, order.deliveryAddress, formatCompactKm(order.storeToCustomerKm)) {
+                navigateAddress("Deliver to customer", order.deliveryAddress, order.deliveryLatitude, order.deliveryLongitude)
             }
-            order.acceptBlockReason?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
-            HorizontalDivider(color = AyooOutline)
-            if (order.mergedOrderCount > 1) Text("${order.mergedOrderCount} follow-up orders • one pickup and one delivery", color = AyooPurple, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { Text("YOUR EARNINGS", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.Bold); Text(peso(order.riderEarning), color = MaterialTheme.colorScheme.primary, fontSize = 20.sp, fontWeight = FontWeight.Black) }
-                Button(onClick = onDetails, enabled = !accepting, modifier = Modifier.weight(.82f).height(42.dp), shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = AyooPinkDeep)) { Text("Details", fontSize = 13.sp, fontWeight = FontWeight.Bold) }
-                Button(onClick = onAccept, enabled = !accepting && order.canAccept, modifier = Modifier.weight(.82f).height(42.dp), shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = AyooPurple)) { Text(if (accepting) "Wait…" else "Accept", fontSize = 13.sp, fontWeight = FontWeight.Black) }
+            order.acceptBlockReason?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 14.sp) }
+            if (order.mergedOrderCount > 1) Text("${order.mergedOrderCount} orders · one delivery", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = onDetails, enabled = !accepting, modifier = Modifier.weight(1f).heightIn(min = 52.dp), shape = RoundedCornerShape(10.dp)) { Text("Details", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+                Button(onClick = onAccept, enabled = !accepting && order.canAccept, modifier = Modifier.weight(1f).heightIn(min = 52.dp), shape = RoundedCornerShape(10.dp)) { Text(if (accepting) "Wait…" else "Accept", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
             }
         }
     }
@@ -3038,13 +3033,13 @@ private fun ReadyPickupRouteLine(color: Color, title: String, address: String, d
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Box(Modifier.padding(top = 5.dp).size(10.dp).clip(CircleShape).background(color))
         Column(Modifier.padding(start = 8.dp).weight(1f)) {
-            Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(address + if(onNavigate!=null) "  ↗" else "", color = if(onNavigate!=null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = if(onNavigate!=null) FontWeight.SemiBold else FontWeight.Normal,
                     modifier = if(onNavigate!=null) Modifier.clickable(onClick=onNavigate) else Modifier,
-                    fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    fontSize = 16.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
-        Text(distance, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp))
+        Text(distance, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 6.dp))
     }
 }
 
@@ -3053,11 +3048,11 @@ private fun ReadyPickupDetailsDialog(order: RiderOrder, loading: Boolean, onDism
     val navigateAddress = rememberRiderAddressNavigation()
     AlertDialog(
         onDismissRequest = { if (!loading) onDismiss() },
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(12.dp),
         title = {
             Column {
-                Text("AYOO • READY FOR PICKUP", color = MaterialTheme.colorScheme.primary, fontSize = 12.sp, fontWeight = FontWeight.Black)
-                Text(order.orderNo, color = MaterialTheme.colorScheme.onSurface, fontSize = 21.sp, fontWeight = FontWeight.Black)
+                Text("AYOO • READY FOR PICKUP", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(order.orderNo, color = MaterialTheme.colorScheme.onSurface, fontSize = 21.sp, fontWeight = FontWeight.Bold)
             }
         },
         text = {
@@ -3068,24 +3063,24 @@ private fun ReadyPickupDetailsDialog(order: RiderOrder, loading: Boolean, onDism
                     onNavigate = { navigateAddress("Deliver to customer", order.deliveryAddress, order.deliveryLatitude, order.deliveryLongitude) })
                 Surface(color = if (order.paymentMethod == "cod") AyooTheme.colors.warningSurface else AyooTheme.colors.successSurface, shape = RoundedCornerShape(12.dp)) {
                     Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column { Text(if (order.paymentMethod == "cod") "CASH ON DELIVERY" else "PAID ORDER", fontSize = 10.sp, fontWeight = FontWeight.Black); Text(if (order.paymentMethod == "cod") "Collect from customer" else "No cash collection", color = AyooMuted, fontSize = 10.sp) }
-                        Text(if (order.paymentMethod == "cod") peso(order.codCollectAmount) else "PAID", color = if (order.paymentMethod == "cod") AyooTheme.colors.warning else AyooGreen, fontWeight = FontWeight.Black)
+                        Column { Text(if (order.paymentMethod == "cod") "CASH ON DELIVERY" else "PAID ORDER", fontSize = 13.sp, fontWeight = FontWeight.Bold); Text(if (order.paymentMethod == "cod") "Collect from customer" else "No cash collection", color = AyooMuted, fontSize = 13.sp) }
+                        Text(if (order.paymentMethod == "cod") peso(order.codCollectAmount) else "PAID", color = if (order.paymentMethod == "cod") AyooTheme.colors.warning else AyooGreen, fontWeight = FontWeight.Bold)
                     }
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("You will earn", fontWeight = FontWeight.Bold); Text(peso(order.riderEarning), color = AyooPinkDeep, fontSize = 18.sp, fontWeight = FontWeight.Black) }
-                if (order.mergedOrderCount > 1) Text("${order.mergedOrderCount} customer orders merged into this one delivery.", color = AyooPurple, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("You will earn", fontWeight = FontWeight.Bold); Text(peso(order.riderEarning), color = AyooPinkDeep, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+                if (order.mergedOrderCount > 1) Text("${order.mergedOrderCount} customer orders merged into this one delivery.", color = AyooPurple, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 if (order.items.isNotEmpty()) {
                     HorizontalDivider(color = AyooOutline)
-                    Text("Customer order", fontWeight = FontWeight.Black)
-                    order.items.forEach { item -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Column(Modifier.weight(1f)){Text("${item.quantityDecimal ?: item.quantity.toDouble()}× ${item.name}",fontSize=12.sp);item.configurationSummary?.let{Text(it,fontSize=10.sp,color=Color.Gray)}}; Text(peso(item.lineTotal), fontSize = 12.sp, fontWeight = FontWeight.Bold) } }
+                    Text("Customer order", fontWeight = FontWeight.Bold)
+                    order.items.forEach { item -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Column(Modifier.weight(1f)){Text("${item.quantityDecimal ?: item.quantity.toDouble()}× ${item.name}",fontSize = 14.sp);item.configurationSummary?.let{Text(it,fontSize = 13.sp,color=Color.Gray)}}; Text(peso(item.lineTotal), fontSize = 14.sp, fontWeight = FontWeight.Bold) } }
                 }
-                riderDeliveryNote(order.notes)?.let { Text("Customer note: $it", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp) }
+                riderDeliveryNote(order.notes)?.let { Text("Customer note: $it", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp) }
             }
         },
         confirmButton = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onViewMap, enabled = !loading, modifier = Modifier.fillMaxWidth().height(46.dp), shape = RoundedCornerShape(12.dp)) { Text("View map", color = AyooPurple, fontWeight = FontWeight.Bold) }
-                Button(onClick = onAccept, enabled = !loading && order.canAccept, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = AyooPinkDeep)) { Text(if (loading) "Accepting…" else "Accept delivery • Earn ${peso(order.riderEarning)}", fontWeight = FontWeight.Black) }
+                OutlinedButton(onClick = onViewMap, enabled = !loading, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(12.dp)) { Text("View map", color = AyooPurple, fontWeight = FontWeight.Bold) }
+                Button(onClick = onAccept, enabled = !loading && order.canAccept, modifier = Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = AyooPinkDeep)) { Text(if (loading) "Accepting…" else "Accept delivery • Earn ${peso(order.riderEarning)}", fontWeight = FontWeight.Bold) }
             }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !loading) { Text("Close") } }
@@ -3102,27 +3097,27 @@ private fun PharmacyJobCard(job: RiderPharmacyJob, actions: @Composable () -> Un
         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column {
-                    Text("💊 ${job.requestNo}", fontWeight = FontWeight.Black, fontSize = 17.sp)
-                    Text(job.statusLabel, color = AyooPink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("💊 ${job.requestNo}", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                    Text(job.statusLabel, color = AyooPink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
-                Text(peso(job.deliveryFee), color = AyooGreen, fontWeight = FontWeight.Black)
+                Text(peso(job.deliveryFee), color = AyooGreen, fontWeight = FontWeight.Bold)
             }
             Text(job.pharmacyName, fontWeight = FontWeight.Bold)
             if(job.status in setOf("rider_assigned","arrived_at_pharmacy","picked_up","on_the_way")) com.jcdevstudio.ayooriderapp.calling.InternetCallButton("pharmacy",job.id.toString(),"Call Customer")
-            Text(job.pharmacyAddress.ifBlank { "Tap to navigate to pharmacy" }, fontSize = 12.sp,
+            Text(job.pharmacyAddress.ifBlank { "Tap to navigate to pharmacy" }, fontSize = 14.sp,
                 color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clickable { navigateAddress("Pharmacy pickup", job.pharmacyAddress.ifBlank { job.pharmacyName }, job.pharmacyLatitude, job.pharmacyLongitude) })
             HorizontalDivider()
-            Text("Medicines", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(job.requestedItems, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            job.availabilityNotes?.let { Text("Pharmacy note: $it", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            job.customerNotes?.let { Text("Customer note: $it", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            Text("Customer: ${job.customerName}", fontSize = 12.sp)
-            Text("Deliver to: ${job.deliveryAddress}  ↗", fontSize = 12.sp,
+            Text("Medicines", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(job.requestedItems, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            job.availabilityNotes?.let { Text("Pharmacy note: $it", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            job.customerNotes?.let { Text("Customer note: $it", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Text("Customer: ${job.customerName}", fontSize = 14.sp)
+            Text("Deliver to: ${job.deliveryAddress}  ↗", fontSize = 14.sp,
                 color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clickable { navigateAddress("Deliver to customer", job.deliveryAddress, job.deliveryLatitude, job.deliveryLongitude) })
-            Text("Payment: ${job.paymentMethod.uppercase()} • Total ${peso(job.total)}", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-            job.acceptBlockReason?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+            Text("Payment: ${job.paymentMethod.uppercase()} • Total ${peso(job.total)}", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            job.acceptBlockReason?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 14.sp) }
             actions()
         }
     }
@@ -3141,10 +3136,10 @@ private fun PabiliJobCard(job: RiderPabiliJob, actions: @Composable () -> Unit) 
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("PABILI • ${job.requestNo}", fontWeight = FontWeight.Black, fontSize = 17.sp, color = AyooPink)
-                    Text(job.statusLabel, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("PABILI • ${job.requestNo}", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = AyooPink)
+                    Text(job.statusLabel, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 }
-                Text(peso(job.deliveryFee), fontWeight = FontWeight.Black, color = AyooGreen, fontSize = 18.sp)
+                Text(peso(job.deliveryFee), fontWeight = FontWeight.Bold, color = AyooGreen, fontSize = 18.sp)
             }
             HorizontalDivider()
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -3156,30 +3151,30 @@ private fun PabiliJobCard(job: RiderPabiliJob, actions: @Composable () -> Unit) 
                 modifier = Modifier.clickable { navigateAddress("Pabili pickup", job.buyFrom, job.pickupLatitude, job.pickupLongitude) })
             if(job.status in setOf("rider_assigned","arrived_at_shop","purchased","on_the_way")) com.jcdevstudio.ayooriderapp.calling.InternetCallButton("pabili",job.id.toString(),"Call Customer")
             Text("Shopping list", fontWeight = FontWeight.Bold)
-            Text(job.itemList, fontSize = 13.sp)
+            Text(job.itemList, fontSize = 14.sp)
             if (job.referenceImageUrl != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 Icon(painterResource(R.drawable.ic_ayoo_image), contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                Text("Customer attached a reference photo", color = AyooPink, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("Customer attached a reference photo", color = AyooPink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 Icon(painterResource(R.drawable.ic_ayoo_location), contentDescription = null, modifier = Modifier.size(20.dp))
                 Text("Deliver to", fontWeight = FontWeight.Bold)
             }
             Text(job.customerName, fontWeight = FontWeight.SemiBold)
-            Text(job.deliveryAddress + "  ↗", fontSize = 13.sp, color = MaterialTheme.colorScheme.secondary,
+            Text(job.deliveryAddress + "  ↗", fontSize = 14.sp, color = MaterialTheme.colorScheme.secondary,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clickable { navigateAddress("Deliver to customer", job.deliveryAddress, job.deliveryLatitude, job.deliveryLongitude) })
-            job.notes?.let { Text("Note: $it", fontSize = 13.sp) }
+            job.notes?.let { Text("Note: $it", fontSize = 14.sp) }
             Surface(color = AyooTheme.colors.warningSurface, shape = RoundedCornerShape(10.dp)) {
                 Column(Modifier.fillMaxWidth().padding(10.dp)) {
                     Text("Estimated item budget: ${peso(job.estimatedBudget)}", fontWeight = FontWeight.Bold)
                     if (job.actualPurchaseAmount != null) Text("Actual purchase: ${peso(job.actualPurchaseAmount)}", fontWeight = FontWeight.Bold, color = AyooOrange)
-                    Text("Current total: ${peso(job.total)} • ${job.paymentMethod.uppercase(Locale.getDefault())}", fontSize = 12.sp)
-                    if (job.paymentMethod == "cod" && job.status == "on_the_way") Text("Collect ${peso(job.total)} from customer", fontWeight = FontWeight.Black, color = AyooOrange)
-                    if (job.receiptImageUrl != null) Text("✓ Receipt uploaded", color = AyooGreen, fontSize = 12.sp)
+                    Text("Current total: ${peso(job.total)} • ${job.paymentMethod.uppercase(Locale.getDefault())}", fontSize = 14.sp)
+                    if (job.paymentMethod == "cod" && job.status == "on_the_way") Text("Collect ${peso(job.total)} from customer", fontWeight = FontWeight.Bold, color = AyooOrange)
+                    if (job.receiptImageUrl != null) Text("✓ Receipt uploaded", color = AyooGreen, fontSize = 14.sp)
                 }
             }
-            job.acceptBlockReason?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+            job.acceptBlockReason?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 14.sp) }
             actions()
         }
     }
@@ -3189,8 +3184,8 @@ private fun PabiliJobCard(job: RiderPabiliJob, actions: @Composable () -> Unit) 
 private fun StatCard(title: String, value: String, modifier: Modifier = Modifier) {
     Card(modifier = modifier, shape = RoundedCornerShape(10.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
-            Text(title, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, fontSize = 21.sp, fontWeight = FontWeight.Black)
+            Text(title, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, fontSize = 21.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -3280,11 +3275,11 @@ internal fun RiderCallOrderChat(token: String, orderId: Long, otherName: String,
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onBack) { Text("‹", fontSize = 32.sp, color = AyooPurple) }
                     Surface(shape = androidx.compose.foundation.shape.CircleShape, color = AyooPinkSoft, modifier = Modifier.size(42.dp)) {
-                        Box(contentAlignment = Alignment.Center) { Text(otherName.take(1).uppercase(), color = AyooPink, fontWeight = FontWeight.Black) }
+                        Box(contentAlignment = Alignment.Center) { Text(otherName.take(1).uppercase(), color = AyooPink, fontWeight = FontWeight.Bold) }
                     }
                     Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                        Text(otherName, fontWeight = FontWeight.Black, fontSize = 16.sp)
-                        Text("Order $orderNo • Active now", color = AyooGreen, fontSize = 10.sp)
+                        Text(otherName, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("Order $orderNo • Active now", color = AyooGreen, fontSize = 13.sp)
                     }
                 }
             }
@@ -3295,7 +3290,7 @@ internal fun RiderCallOrderChat(token: String, orderId: Long, otherName: String,
                 verticalArrangement = Arrangement.spacedBy(7.dp),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 14.dp)
             ) {
-                if (messages.isEmpty()) item { Text("Order updates and messages will appear here.", color = AyooMuted, fontSize = 12.sp) }
+                if (messages.isEmpty()) item { Text("Order updates and messages will appear here.", color = AyooMuted, fontSize = 14.sp) }
                 items(messages, key = { it.id }) { message ->
                     val system = message.senderRole == "system"
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (system) Arrangement.Center else if (message.isMine) Arrangement.End else Arrangement.Start) {
@@ -3305,28 +3300,28 @@ internal fun RiderCallOrderChat(token: String, orderId: Long, otherName: String,
                             shadowElevation = if (message.isMine || system) 0.dp else 1.dp
                         ) {
                             Column(Modifier.fillMaxWidth(if (system) .86f else .78f).padding(horizontal = 12.dp, vertical = 9.dp)) {
-                                if (!system && !message.isMine) Text(message.senderName, color = AyooPurple, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                if (!system && !message.isMine) Text(message.senderName, color = AyooPurple, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 message.imageUrl?.let { RiderRemoteImage(it, Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(12.dp))) }
                                 if (message.message.isNotBlank()) Text(message.message, color = if (message.isMine) MaterialTheme.colorScheme.onPrimary else AyooDark, fontSize = 14.sp, textAlign = if (system) TextAlign.Center else TextAlign.Start)
-                                Text(message.createdAt, color = if (message.isMine) MaterialTheme.colorScheme.onPrimary.copy(alpha=.72f) else AyooMuted, fontSize = 8.sp, modifier = Modifier.align(Alignment.End))
+                                Text(message.createdAt, color = if (message.isMine) MaterialTheme.colorScheme.onPrimary.copy(alpha=.72f) else AyooMuted, fontSize = 12.sp, modifier = Modifier.align(Alignment.End))
                             }
                         }
                     }
                 }
             }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 3.dp)) }
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 3.dp)) }
             Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 6.dp) {
                 Row(Modifier.fillMaxWidth().padding(7.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     TextButton(onClick = { cameraLauncher.launch(null) }, enabled = !sending) { Icon(painterResource(R.drawable.ic_ayoo_camera), contentDescription = "Take photo", tint = AyooTheme.colors.iconSecondary) }
                     TextButton(onClick = { galleryLauncher.launch("image/*") }, enabled = !sending) { Icon(painterResource(R.drawable.ic_ayoo_image), contentDescription = "Choose image", tint = AyooTheme.colors.iconSecondary) }
-                    OutlinedTextField(value=text,onValueChange={text=it.take(1000)},placeholder={Text("Message...")},modifier=Modifier.weight(1f),maxLines=3,shape=RoundedCornerShape(22.dp),colors=ayooOutlinedTextFieldColors())
+                    OutlinedTextField(value=text,onValueChange={text=it.take(1000)},placeholder={Text("Message...")},modifier=Modifier.weight(1f),maxLines=3,shape=RoundedCornerShape(12.dp),colors=ayooOutlinedTextFieldColors())
                     Button(
                         onClick = {
                             val outgoing=text.trim(); if(outgoing.isNotEmpty()&&!sending){sending=true;scope.launch{runCatching{RiderApiClient.sendOrderMessage(token,orderId,outgoing)}.onSuccess{fresh->replaceMessages(fresh);text="";error=null}.onFailure{error=it.message?:"Unable to send message."};sending=false}}
                         },
                         enabled=text.isNotBlank()&&!sending,
                         colors=ButtonDefaults.buttonColors(containerColor=AyooPurple),
-                        shape=RoundedCornerShape(20.dp)
+                        shape=RoundedCornerShape(12.dp)
                     ){Text("Send")}
                 }
             }
@@ -3388,7 +3383,7 @@ private fun NavigationChooserDialog(target: NavigationTarget, onDismiss: () -> U
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(target.name, fontWeight = FontWeight.Bold)
-                Text(target.address, color = AyooMuted, fontSize = 12.sp)
+                Text(target.address, color = AyooMuted, fontSize = 14.sp)
                 Text("Choose navigation app:", fontWeight = FontWeight.SemiBold)
                 Button(onClick={if(!openGoogleMapsNavigation(context,target.latitude,target.longitude,target.address))Toast.makeText(context,"Google Maps is not installed.",Toast.LENGTH_SHORT).show() else onDismiss()},modifier=Modifier.fillMaxWidth(),colors=ButtonDefaults.buttonColors(containerColor=AyooPink)){Text("Google Maps")}
                 OutlinedButton(onClick={if(!openWazeNavigation(context,target.latitude,target.longitude,target.address))Toast.makeText(context,"Waze is not installed.",Toast.LENGTH_SHORT).show() else onDismiss()},modifier=Modifier.fillMaxWidth()){Text("Waze")}
@@ -3405,7 +3400,7 @@ private fun RiderCancelReasonDialog(onDismiss: () -> Unit, onConfirm: (String) -
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Release booking?") },
-        text = { Column(verticalArrangement=Arrangement.spacedBy(5.dp)) { Text("The booking will search for another rider. Reserved COD allocation is released. After store purchase or payment starts, contact AYOO for review.",color=AyooMuted,fontSize=12.sp); reasons.forEach { reason -> Surface(modifier=Modifier.fillMaxWidth().clickable{selected=reason},shape=RoundedCornerShape(8.dp),color=if(selected==reason)AyooPinkSoft else Color.Transparent){Text((if(selected==reason)"✓ " else "")+reason,modifier=Modifier.padding(10.dp),fontWeight=if(selected==reason)FontWeight.Bold else FontWeight.Normal)} }; if(selected=="Other")OutlinedTextField(other,{other=it.take(180)},label={Text("Reason")},modifier=Modifier.fillMaxWidth(),colors=ayooOutlinedTextFieldColors()) } },
+        text = { Column(verticalArrangement=Arrangement.spacedBy(5.dp)) { Text("The booking will search for another rider. Reserved COD allocation is released. After store purchase or payment starts, contact AYOO for review.",color=AyooMuted,fontSize = 14.sp); reasons.forEach { reason -> Surface(modifier=Modifier.fillMaxWidth().clickable{selected=reason},shape=RoundedCornerShape(8.dp),color=if(selected==reason)AyooPinkSoft else Color.Transparent){Text((if(selected==reason)"✓ " else "")+reason,modifier=Modifier.padding(10.dp),fontWeight=if(selected==reason)FontWeight.Bold else FontWeight.Normal)} }; if(selected=="Other")OutlinedTextField(other,{other=it.take(180)},label={Text("Reason")},modifier=Modifier.fillMaxWidth(),colors=ayooOutlinedTextFieldColors()) } },
         confirmButton={Button(onClick={val r=if(selected=="Other")other.trim() else selected;if(r.isNotBlank())onConfirm(r)},colors=ButtonDefaults.buttonColors(containerColor=MaterialTheme.colorScheme.error)){Text("Release booking")}},
         dismissButton={TextButton(onClick=onDismiss){Text("Keep delivery")}}
     )
