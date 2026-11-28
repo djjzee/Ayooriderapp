@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -100,17 +103,17 @@ fun RiderRegistrationDocumentPicker(
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         border = BorderStroke(1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
     ) {
-        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column(Modifier.weight(1f)) {
-                    Text(title, fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurface)
-                    if (hint.isNotBlank()) Text(hint, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(title, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                    if (hint.isNotBlank()) Text(hint, fontSize = 15.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text(if (selected) "✓ Added" else "", fontSize = 14.sp, color = if (selected) AyooTheme.colors.success else MaterialTheme.colorScheme.primary)
+                Text(if (processing) "Preparing…" else if (selected) "✓ Added" else "Required", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (selected && !processing) AyooTheme.colors.success else MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
@@ -119,18 +122,18 @@ fun RiderRegistrationDocumentPicker(
                         else cameraPermission.launch(android.Manifest.permission.CAMERA)
                     },
                     enabled = enabled && !processing,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                    shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                ) { Text(if (processing) "Preparing..." else "Take photo", fontSize = 14.sp) }
+                ) { Text(if (selected) "Retake" else "Take photo", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
                 OutlinedButton(
                     onClick = { galleryLauncher.launch("image/*") },
                     enabled = enabled && !processing,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(8.dp)
-                ) { Text("Upload", fontSize = 14.sp) }
+                    modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+                    shape = RoundedCornerShape(10.dp)
+                ) { Text(if (selected) "Replace" else "Upload", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
             }
-            localError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 14.sp) }
+            localError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 15.sp, lineHeight = 20.sp) }
         }
     }
 }

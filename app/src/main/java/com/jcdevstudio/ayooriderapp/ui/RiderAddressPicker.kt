@@ -42,7 +42,16 @@ class RiderAddressWebView(context: Context) : WebView(context) {
         val pending = CompletableDeferred<RiderPickedAddress>()
         pendingConfirmation = pending
         try {
-            evaluateJavascript("window.confirmRiderAddress ? window.confirmRiderAddress() : window.RiderAddress.resolved(JSON.stringify({error:'The map is still loading. Please try again.'}))", null)
+            evaluateJavascript("""
+                (async function(){
+                    if(!window.confirmRiderAddress || !window.resolveRiderAddress){
+                        window.RiderAddress.resolved(JSON.stringify({error:'The map is still loading. Please try again.'}));return;
+                    }
+                    try{await window.resolveRiderAddress();}
+                    catch(_){document.getElementById('confirmPin')?.click();}
+                    await window.confirmRiderAddress();
+                })()
+            """.trimIndent(), null)
             withTimeout(20_000L) { pending.await() }
         } finally {
             if (pendingConfirmation === pending) pendingConfirmation = null
@@ -78,6 +87,25 @@ fun rememberRiderAddressPicker(initialAddress: RiderPickedAddress? = null, onSel
             settings.allowContentAccess = false
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
+                    // Full-height registration layout only; the shared website remains unchanged.
+                    val css = """
+                        html,body{height:100%;overflow:hidden;background:#fff}
+                        body{box-sizing:border-box;display:flex;flex-direction:column;padding:10px;gap:8px;position:relative}
+                        body label{font-size:15px;margin:0;color:#352841}
+                        #address{flex:0 0 auto;margin:0;padding:12px;border-radius:10px;font-size:16px}
+                        #suggestions{position:absolute;top:91px;left:10px;right:10px;width:auto;max-height:38vh;border-radius:10px;z-index:20}
+                        #suggestions:empty{display:none}
+                        #suggestions button{font-size:15px;border-bottom:1px solid #eee}
+                        #map{flex:1 1 0;min-height:80px;height:auto!important;border-radius:12px}
+                        #confirmPin{display:none!important}
+                        #current{flex:0 0 auto;margin:0;border-radius:10px;text-align:center;padding:10px;font-size:15px}
+                        #current{color:#7321aa;background:#f3eafa}
+                        #status{flex:0 0 auto;font-size:14px;line-height:1.25;padding:0;max-height:3.8em;overflow:auto;color:#493753}
+                        body>small{flex:0 0 auto;line-height:1.2;font-size:10px!important}
+                        .maplibregl-ctrl-attrib{max-width:100%}
+                    """.trimIndent()
+                    val quotedCss = JSONObject.quote(css)
+                    view?.evaluateJavascript("(function(){var style=document.getElementById('ayoo-app-address-style');if(!style){style=document.createElement('style');style.id='ayoo-app-address-style';document.head.appendChild(style);}style.textContent=$quotedCss;window.dispatchEvent(new Event('resize'));})()", null)
                     initialAddress?.let { value ->
                         val payload=JSONObject().put("address",value.address).put("lat",value.latitude).put("lng",value.longitude)
                         view?.evaluateJavascript("window.restoreRiderAddress && window.restoreRiderAddress($payload)",null)
@@ -117,7 +145,7 @@ fun rememberRiderAddressPicker(initialAddress: RiderPickedAddress? = null, onSel
                 else permissions.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
             }
         }, { value -> view.post { view.completeAddress(value) } }), "RiderAddress")
-        val url = AppEnvironment.apiBaseUrl.substringBefore("api/v1/") + "rider/address.php?draft=rider&v=geoapify-20261101"
+        val url = AppEnvironment.apiBaseUrl.substringBefore("api/v1/") + "rider/address.php?draft=rider&v=geoapify-fullscreen-20261128"
         view.loadUrl(url)
         onDispose { view.removeJavascriptInterface("RiderAddress"); view.stopLoading(); view.destroy() }
     }
