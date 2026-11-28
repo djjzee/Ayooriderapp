@@ -757,19 +757,18 @@ internal fun RiderRegister(onBack: () -> Unit, googleRegistration: RiderGoogleRe
                     Text("AYOO RIDER", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text("Become an AYOO rider", fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
-                    Text("Choose how you want to deliver and join the AYOO community.", fontSize = 16.sp, lineHeight = 23.sp, color = AyooMuted)
+                    Text("Rider registration", fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
                     Text("Vehicle type", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-                    listOf("Motorcycle" to "Deliver using your motorcycle", "Bicycle" to "Deliver using your bicycle").forEach { (type, description) ->
-                        RegistrationChoice(type, description, vehicleType == type, !checkingOperator) {
+                    listOf("Motorcycle", "Bicycle").forEach { type ->
+                        RegistrationChoice(type, vehicleType == type, !checkingOperator) {
                             if (vehicleType != type) { documents = emptyMap(); vehiclePlate = ""; step = 0 }
                             vehicleType = type; error = null
                         }
                     }
                     Spacer(Modifier.height(4.dp))
-                    Text("How will you join?", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Rider type", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
                     listOf("direct" to "Direct AYOO Rider", "operator" to "Under an AYOO Operator").forEach { (value, label) ->
-                        RegistrationChoice(label, if (value == "direct") "Register directly with AYOO" else "Join an authorized operator’s fleet", affiliation == value, !checkingOperator) {
+                        RegistrationChoice(label, affiliation == value, !checkingOperator) {
                             affiliation = value; error = null; operatorLabel = ""
                         }
                     }
@@ -778,7 +777,6 @@ internal fun RiderRegister(onBack: () -> Unit, googleRegistration: RiderGoogleRe
                         OutlinedTextField(operatorCode, { operatorCode = it.uppercase(Locale.ROOT).filter { ch -> ch.isLetterOrDigit() || ch == '-' }.take(20); operatorLabel = ""; error = null },
                             placeholder = { Text("Enter your referral code") }, modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !checkingOperator,
                             shape = RoundedCornerShape(12.dp), colors = ayooOutlinedTextFieldColors(), textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp))
-                        Text("Ask your operator for their registration code.", fontSize = 15.sp, color = AyooMuted)
                         if (operatorLabel.isNotBlank()) Text(operatorLabel, color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp)
                     }
                 }
@@ -814,7 +812,6 @@ internal fun RiderRegister(onBack: () -> Unit, googleRegistration: RiderGoogleRe
         listOf("motor_front_image" to "Motorcycle · front", "motor_back_image" to "Motorcycle · back", "motor_side_image" to "Motorcycle · side")
     )
     val titles = listOf("Personal details", "Verification", if (bicycle) "Valid ID" else "Driver’s license", "Vehicle photos")
-    val descriptions = listOf("Enter your information as it appears on your documents.", "Add clear photos for account verification.", "Make sure all details are readable and the ID is not expired.", "Take clear photos of your vehicle from each angle.")
     val listState = rememberLazyListState()
     var showMap by remember { mutableStateOf(false) }
     var mapError by remember { mutableStateOf<String?>(null) }
@@ -830,7 +827,6 @@ internal fun RiderRegister(onBack: () -> Unit, googleRegistration: RiderGoogleRe
                     TextButton(onClick = { showMap = false }, enabled = !confirmingMap) { Text("← Back", fontSize = 16.sp) }
                     Column(Modifier.weight(1f).padding(end = 8.dp)) {
                         Text("Pin your address", fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                        Text("Search or move the pin to your exact location.", fontSize = 14.sp, color = AyooMuted)
                     }
                 }
                 androidx.compose.ui.viewinterop.AndroidView(factory = { picker }, modifier = Modifier.weight(1f).fillMaxWidth())
@@ -900,7 +896,7 @@ internal fun RiderRegister(onBack: () -> Unit, googleRegistration: RiderGoogleRe
                         Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
                             Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = AyooTheme.colors.success, modifier = Modifier.size(64.dp))
                             Text("Application submitted", fontSize = 27.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                            Text("Your application is now awaiting admin approval. You can return to the login screen.", fontSize = 17.sp, lineHeight = 25.sp, color = AyooMuted, textAlign = TextAlign.Center)
+                            Text("Pending admin approval", fontSize = 17.sp, lineHeight = 25.sp, color = AyooMuted, textAlign = TextAlign.Center)
                             Button(onClick = onBack, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = RoundedCornerShape(12.dp)) { Text("Back to login", fontSize = 17.sp) }
                         }
                     }
@@ -908,13 +904,11 @@ internal fun RiderRegister(onBack: () -> Unit, googleRegistration: RiderGoogleRe
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(titles[step], fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
-                            Text(descriptions[step], fontSize = 16.sp, lineHeight = 23.sp, color = AyooMuted)
                             if (step == 0) {
                                 Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp)) {
                                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                             Text(if (affiliation == "operator") operatorLabel else "Direct AYOO Rider", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                                            Text(vehicleType, fontSize = 14.sp, color = AyooMuted)
                                         }
                                         TextButton(onClick = { selectionComplete = false; error = null }, enabled = !loading) { Text("Change", fontSize = 15.sp) }
                                     }
@@ -927,20 +921,20 @@ internal fun RiderRegister(onBack: () -> Unit, googleRegistration: RiderGoogleRe
                         item { RegistrationInput("Last name", lastName, { lastName = it.take(50) }, !loading) }
                         item { RegistrationInput("Middle name (optional)", middleName, { middleName = it.take(50) }, !loading) }
                         item {
-                            RegistrationInput("Email address", email, { email = it }, !loading, readOnly = googleRegistration != null, keyboardType = KeyboardType.Email, hint = if (googleRegistration != null) "Google account verified" else null)
+                            RegistrationInput("Email address", email, { email = it }, !loading, readOnly = googleRegistration != null, keyboardType = KeyboardType.Email, hint = if (googleRegistration != null) "Verified by Google" else null)
                         }
                         item {
-                            RegistrationInput("Mobile number", phone, { phone = normalizeRiderMobile(it) }, !loading, keyboardType = KeyboardType.Phone, hint = "10 digits starting with 9", prefix = "+63 ")
+                            RegistrationInput("Mobile number", phone, { phone = normalizeRiderMobile(it) }, !loading, keyboardType = KeyboardType.Phone, prefix = "+63 ")
                         }
                         if (!bicycle) item {
                             RegistrationInput("Plate number", vehiclePlate, { vehiclePlate = it.uppercase(Locale.ROOT).filter { char -> char in 'A'..'Z' || char in '0'..'9' }.take(6) }, !loading)
                         }
                         item {
-                            RegistrationInput("Password", password, { password = it }, !loading, keyboardType = KeyboardType.Password, secret = !showPassword, toggleSecret = { showPassword = !showPassword }, toggleLabel = if (showPassword) "Hide" else "Show", hint = "Use at least 8 characters")
+                            RegistrationInput("Password", password, { password = it }, !loading, keyboardType = KeyboardType.Password, secret = !showPassword, toggleSecret = { showPassword = !showPassword }, toggleLabel = if (showPassword) "Hide" else "Show", hint = "8 characters minimum")
                             if (password.isNotEmpty()) {
                                 val strengthColor = when (passwordStrength) { 4, 3 -> AyooTheme.colors.success; 2 -> AyooTheme.colors.warning; else -> MaterialTheme.colorScheme.error }
                                 androidx.compose.material3.LinearProgressIndicator(progress = passwordStrength / 4f, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), color = strengthColor)
-                                Text(listOf("Too short", "Weak", "Fair", "Good", "Strong")[passwordStrength], fontSize = 14.sp, color = strengthColor)
+                                
                             }
                         }
                         item { RegistrationInput("Confirm password", confirmPassword, { confirmPassword = it }, !loading, keyboardType = KeyboardType.Password, secret = !showConfirmPassword, toggleSecret = { showConfirmPassword = !showConfirmPassword }, toggleLabel = if (showConfirmPassword) "Hide" else "Show") }
@@ -949,10 +943,11 @@ internal fun RiderRegister(onBack: () -> Unit, googleRegistration: RiderGoogleRe
                                 RegistrationFieldLabel("Home address")
                                 Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
                                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Text(if (address.isNotBlank() && latitude != null && longitude != null) address else "Set your exact location on the map", fontSize = 17.sp, lineHeight = 23.sp)
-                                        Text(if (latitude != null && longitude != null) "Location confirmed" else "Search your address, use GPS, or move the map pin.", fontSize = 15.sp, color = AyooMuted)
+                                        if (address.isNotBlank() && latitude != null && longitude != null) {
+                                            Text(address, fontSize = 17.sp, lineHeight = 23.sp)
+                                        }
                                         OutlinedButton(onClick = { focusManager.clearFocus(force = true); keyboard?.hide(); mapError = null; showMap = true }, enabled = !loading, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                                            Text(if (latitude != null && longitude != null) "Change location" else "Open full-screen map", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                                            Text(if (latitude != null && longitude != null) "Change location" else "Pin on map", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
                                 }
@@ -961,7 +956,7 @@ internal fun RiderRegister(onBack: () -> Unit, googleRegistration: RiderGoogleRe
                     } else {
                         groups[step - 1].forEach { (key, title) ->
                             item(key = key) {
-                                RiderRegistrationDocumentPicker(title, if (key == "license_selfie_image") "Keep your face and ID clearly visible." else "Clear, readable photo", documents.containsKey(key), enabled = !loading, onProcessingChanged = { preparing -> preparingPhotos = if (preparing) preparingPhotos + key else preparingPhotos - key }) { documents = documents + (key to it); error = null }
+                                RiderRegistrationDocumentPicker(title, "", documents.containsKey(key), enabled = !loading, onProcessingChanged = { preparing -> preparingPhotos = if (preparing) preparingPhotos + key else preparingPhotos - key }) { documents = documents + (key to it); error = null }
                             }
                         }
                     }
@@ -1007,14 +1002,13 @@ internal fun RiderRegister(onBack: () -> Unit, googleRegistration: RiderGoogleRe
 }
 
 @Composable
-private fun RegistrationChoice(title: String, description: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun RegistrationChoice(title: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
     Surface(shape = RoundedCornerShape(14.dp), color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
         border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)) {
-        Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).heightIn(min = 64.dp).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 val textColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                 Text(title, fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold, color = textColor)
-                Text(description, fontSize = 15.sp, lineHeight = 21.sp, color = if (selected) textColor else AyooMuted)
             }
             RadioButton(selected = selected, onClick = null, enabled = enabled, modifier = Modifier.padding(start = 12.dp))
         }
@@ -1039,7 +1033,7 @@ private fun RegistrationInput(label: String, value: String, onChange: (String) -
             visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
             prefix = if (prefix != null) { { Text(prefix, fontSize = 17.sp) } } else null,
             trailingIcon = if (toggleSecret != null) { { TextButton(onClick = toggleSecret, enabled = enabled) { Text(toggleLabel, fontSize = 14.sp) } } } else null,
-            placeholder = { Text(label, fontSize = 16.sp) })
+            )
         hint?.let { Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = AyooMuted) }
     }
 }
