@@ -111,7 +111,7 @@ fun RiderRegistrationDocumentPicker(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(title, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                    Text(if (hint.isNotBlank()) hint else "Clear, readable photo", fontSize = 15.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (hint.isNotBlank()) Text(hint, fontSize = 15.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Text(if (processing) "Preparing…" else if (selected) "✓ Added" else "Required", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (selected && !processing) AyooTheme.colors.success else MaterialTheme.colorScheme.onSurfaceVariant)
             }
