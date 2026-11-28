@@ -749,45 +749,55 @@ internal fun RiderRegister(onBack: () -> Unit, googleRegistration: RiderGoogleRe
     var selectionComplete by rememberDraftState(draft, "operatorSelectionComplete", false)
     var checkingOperator by remember { mutableStateOf(false) }
     if (vehicleType.isBlank() || !selectionComplete) {
-        Surface(modifier=Modifier.fillMaxSize(), color=MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement=Arrangement.spacedBy(14.dp)) {
-                TextButton(onClick=onBack, enabled=!checkingOperator) { Text("← Back to login") }
-                Text("Choose your vehicle", fontSize=26.sp, fontWeight=FontWeight.Bold)
-                Text("Which vehicle will you use for AYOO deliveries?", color=MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                    listOf("Motorcycle" to "🏍 Motorcycle", "Bicycle" to "🚲 Bicycle").forEach { (type, label) ->
-                        OutlinedButton(onClick={ if(vehicleType!=type){documents=emptyMap();vehiclePlate="";step=0};vehicleType=type;error=null }, enabled=!checkingOperator, modifier=Modifier.weight(1f).height(76.dp), border=BorderStroke(if(vehicleType==type) 2.dp else 1.dp, if(vehicleType==type) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)) {
-                            Text(label, fontSize=14.sp, fontWeight=FontWeight.Bold)
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onBack, enabled = !checkingOperator) { Text("← Login", fontSize = 16.sp) }
+                    Spacer(Modifier.weight(1f))
+                    Text("AYOO RIDER", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text("Become an AYOO rider", fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
+                    Text("Choose how you want to deliver and join the AYOO community.", fontSize = 16.sp, lineHeight = 23.sp, color = AyooMuted)
+                    Text("Vehicle type", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                    listOf("Motorcycle" to "Deliver using your motorcycle", "Bicycle" to "Deliver using your bicycle").forEach { (type, description) ->
+                        RegistrationChoice(type, description, vehicleType == type, !checkingOperator) {
+                            if (vehicleType != type) { documents = emptyMap(); vehiclePlate = ""; step = 0 }
+                            vehicleType = type; error = null
                         }
                     }
-                }
-                HorizontalDivider()
-                Text("How are you joining AYOO?", fontSize=20.sp, fontWeight=FontWeight.Bold)
-                listOf("direct" to "Direct AYOO Rider", "operator" to "Under an AYOO Operator").forEach { (value,label) ->
-                    Row(Modifier.fillMaxWidth().clickable(enabled=!checkingOperator){affiliation=value;error=null;operatorLabel=""}, verticalAlignment=Alignment.CenterVertically) {
-                        RadioButton(selected=affiliation==value,onClick={affiliation=value;error=null;operatorLabel=""},enabled=!checkingOperator)
-                        Column {
-                            Text(label,fontWeight=FontWeight.SemiBold)
-                            Text(if(value=="direct") "Register directly with AYOO." else "Join an authorized operator's rider fleet.",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(4.dp))
+                    Text("How will you join?", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
+                    listOf("direct" to "Direct AYOO Rider", "operator" to "Under an AYOO Operator").forEach { (value, label) ->
+                        RegistrationChoice(label, if (value == "direct") "Register directly with AYOO" else "Join an authorized operator’s fleet", affiliation == value, !checkingOperator) {
+                            affiliation = value; error = null; operatorLabel = ""
                         }
                     }
+                    if (affiliation == "operator") {
+                        RegistrationFieldLabel("Operator referral code")
+                        OutlinedTextField(operatorCode, { operatorCode = it.uppercase(Locale.ROOT).filter { ch -> ch.isLetterOrDigit() || ch == '-' }.take(20); operatorLabel = ""; error = null },
+                            placeholder = { Text("Enter your referral code") }, modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !checkingOperator,
+                            shape = RoundedCornerShape(12.dp), colors = ayooOutlinedTextFieldColors(), textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp))
+                        Text("Ask your operator for their registration code.", fontSize = 15.sp, color = AyooMuted)
+                        if (operatorLabel.isNotBlank()) Text(operatorLabel, color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp)
+                    }
                 }
-                if(affiliation=="operator") {
-                    OutlinedTextField(operatorCode,{operatorCode=it.uppercase(java.util.Locale.ROOT).filter{ch->ch.isLetterOrDigit()||ch=='-'}.take(20);operatorLabel="";error=null},label={Text("Operator referral code")},modifier=Modifier.fillMaxWidth(),singleLine=true,enabled=!checkingOperator)
-                    if(operatorLabel.isNotBlank())Text(operatorLabel,color=MaterialTheme.colorScheme.primary)
-                }
-                error?.let{Text(it,color=MaterialTheme.colorScheme.error)}
-                Button(onClick={
-                    error=null
-                    if(affiliation=="direct"){operatorCode="";operatorLabel="";selectionComplete=true}
-                    else if(operatorCode.isBlank()){error="Enter your operator referral code."}
-                    else {checkingOperator=true;scope.launch {
-                        try {operatorLabel=RiderApiClient.verifyOperator(operatorCode);selectionComplete=true}
-                        catch(e:Exception){error=e.message?:"Unable to verify operator code."}
-                        finally{checkingOperator=false}
-                    }}
-                },enabled=vehicleType.isNotBlank()&&!checkingOperator,modifier=Modifier.fillMaxWidth().height(54.dp)) {
-                    Text(if(checkingOperator) "Verifying operator…" else "Continue registration")
+                Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 15.sp) }
+                        Button(onClick = {
+                            focusManager.clearFocus(force = true); keyboard?.hide(); error = null
+                            if (affiliation == "direct") { operatorCode = ""; operatorLabel = ""; selectionComplete = true }
+                            else if (operatorCode.isBlank()) { error = "Enter your operator referral code." }
+                            else { checkingOperator = true; scope.launch {
+                                try { operatorLabel = RiderApiClient.verifyOperator(operatorCode); selectionComplete = true }
+                                catch (e: Exception) { error = e.message ?: "Unable to verify operator code." }
+                                finally { checkingOperator = false }
+                            } }
+                        }, enabled = vehicleType.isNotBlank() && !checkingOperator, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = RoundedCornerShape(12.dp)) {
+                            Text(if (checkingOperator) "Verifying operator…" else "Continue", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                 }
             }
         }
@@ -803,11 +813,48 @@ internal fun RiderRegister(onBack: () -> Unit, googleRegistration: RiderGoogleRe
         listOf("license_front_image" to "Driver’s license · front", "license_back_image" to "Driver’s license · back", "license_selfie_image" to "Selfie with your license"),
         listOf("motor_front_image" to "Motorcycle · front", "motor_back_image" to "Motorcycle · back", "motor_side_image" to "Motorcycle · side")
     )
-    val titles = listOf("Details", "Verification", if(bicycle) "Valid ID" else "Driver’s license", vehicleType)
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-    // Keep the address map and its selection alive when moving between steps.
-    val picker = rememberRiderAddressPicker(if(address.isNotBlank() && latitude != null && longitude != null) RiderPickedAddress(address,latitude!!,longitude!!) else null) { value, lat, lng ->
-        address = value; latitude = lat; longitude = lng; error = null
+    val titles = listOf("Personal details", "Verification", if (bicycle) "Valid ID" else "Driver’s license", "Vehicle photos")
+    val descriptions = listOf("Enter your information as it appears on your documents.", "Add clear photos for account verification.", "Make sure all details are readable and the ID is not expired.", "Take clear photos of your vehicle from each angle.")
+    val listState = rememberLazyListState()
+    var showMap by remember { mutableStateOf(false) }
+    var mapError by remember { mutableStateOf<String?>(null) }
+    var confirmingMap by remember { mutableStateOf(false) }
+    var showPassword by remember { mutableStateOf(false) }
+    var showConfirmPassword by remember { mutableStateOf(false) }
+    val picker = rememberRiderAddressPicker(if (address.isNotBlank() && latitude != null && longitude != null) RiderPickedAddress(address, latitude!!, longitude!!) else null) { _, _, _ -> }
+    if (showMap) {
+        BackHandler(enabled = true) { if (!confirmingMap) showMap = false }
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { showMap = false }, enabled = !confirmingMap) { Text("← Back", fontSize = 16.sp) }
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text("Pin your address", fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                        Text("Search or move the pin to your exact location.", fontSize = 14.sp, color = AyooMuted)
+                    }
+                }
+                androidx.compose.ui.viewinterop.AndroidView(factory = { picker }, modifier = Modifier.weight(1f).fillMaxWidth())
+                Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        mapError?.let { Text(it, fontSize = 15.sp, color = MaterialTheme.colorScheme.error) }
+                        Button(onClick = {
+                            picker.clearFocus(); keyboard?.hide(); mapError = null; confirmingMap = true
+                            scope.launch {
+                                try {
+                                    val picked = picker.confirmAddress()
+                                    address = picked.address; latitude = picked.latitude; longitude = picked.longitude
+                                    error = null; showMap = false
+                                } catch (e: Exception) { mapError = e.message ?: "Unable to confirm the address. Try again." }
+                                finally { confirmingMap = false }
+                            }
+                        }, enabled = !confirmingMap, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+                            Text(if (confirmingMap) "Confirming…" else "Use this address", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+        return
     }
     fun validate(): Boolean {
         error = when {
@@ -817,96 +864,191 @@ internal fun RiderRegister(onBack: () -> Unit, googleRegistration: RiderGoogleRe
             step == 0 && !Regex("9[0-9]{9}").matches(phone) -> "Enter 10 mobile digits starting with 9."
             step == 0 && password.length < 8 -> "Password must be at least 8 characters."
             step == 0 && password != confirmPassword -> "Passwords do not match."
+            step == 0 && (address.isBlank() || latitude == null || longitude == null) -> "Pin and confirm your address before continuing."
             step > 0 && groups[step - 1].any { !documents.containsKey(it.first) } -> "Add all required photos to continue."
             else -> null
         }
         return error == null
     }
-    Surface(modifier=Modifier.fillMaxSize(), color=MaterialTheme.colorScheme.background, contentColor=MaterialTheme.colorScheme.onBackground) {
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-    LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item {
-            TextButton(onClick = onBack, enabled = !loading) { Text("← Back to login") }
-            Text("$vehicleType rider registration", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-            if(step==0) TextButton(onClick={ if(!loading && preparingPhotos.isEmpty()){selectionComplete=false; step=0; error=null} }, enabled=!loading && preparingPhotos.isEmpty()) { Text("Change vehicle / affiliation") }
-            Text(if(affiliation=="operator") "Operator: $operatorLabel" else "Direct AYOO Rider", color=MaterialTheme.colorScheme.primary, fontWeight=FontWeight.SemiBold)
-            Text("Complete your details and documents to apply as an AYOO Rider.", fontSize=14.sp, color=MaterialTheme.colorScheme.onSurfaceVariant, modifier=Modifier.padding(top=8.dp))
-            if (googleRegistration != null) Text("Google email verified: ${googleRegistration.email}. Complete the form for admin approval.", color=MaterialTheme.colorScheme.onSurfaceVariant, fontSize=14.sp, modifier=Modifier.padding(top=8.dp))
-        }
-        if(success != null) {
-            item { Text("Application submitted. Please wait for admin approval.", color = AyooTheme.colors.success) }
-            item { Button(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("Back to login") } }
-            return@LazyColumn
-        }
-        item {
-            Text("${step + 1} / 4 · ${titles[step]}", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-            androidx.compose.material3.LinearProgressIndicator(progress = (step + 1) / 4f, modifier = Modifier.fillMaxWidth().padding(top = 12.dp), color = AyooPink)
-        }
-        if(step == 0) {
-            item { OutlinedTextField(firstName, {firstName=it.take(50)}, label={Text("Firstname")}, modifier=Modifier.fillMaxWidth(), singleLine=true, enabled=!loading, colors=ayooOutlinedTextFieldColors().copy(focusedLabelColor=AyooTheme.colors.inputFocusBorder)) }
-            item { OutlinedTextField(lastName, {lastName=it.take(50)}, label={Text("Lastname")}, modifier=Modifier.fillMaxWidth(), singleLine=true, enabled=!loading, colors=ayooOutlinedTextFieldColors().copy(focusedLabelColor=AyooTheme.colors.inputFocusBorder)) }
-            item { OutlinedTextField(middleName, {middleName=it.take(50)}, label={Text("Middlename (optional)")}, modifier=Modifier.fillMaxWidth(), singleLine=true, enabled=!loading, colors=ayooOutlinedTextFieldColors().copy(focusedLabelColor=AyooTheme.colors.inputFocusBorder)) }
-            item { OutlinedTextField(email, {email=it}, label={Text("Email")}, readOnly=googleRegistration != null, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Email), modifier=Modifier.fillMaxWidth(), singleLine=true, enabled=!loading, colors=ayooOutlinedTextFieldColors().copy(focusedLabelColor=AyooTheme.colors.inputFocusBorder)) }
-            item { OutlinedTextField(phone, {phone=normalizeRiderMobile(it)}, label={Text("Mobile number")}, prefix={Text("+63 ")}, supportingText={Text("10 digits starting with 9")}, keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Phone), modifier=Modifier.fillMaxWidth(), singleLine=true, enabled=!loading, colors=ayooOutlinedTextFieldColors().copy(focusedLabelColor=AyooTheme.colors.inputFocusBorder)) }
-            if(!bicycle) item { OutlinedTextField(vehiclePlate, {vehiclePlate=it.uppercase(java.util.Locale.ROOT).filter { char -> char in 'A'..'Z' || char in '0'..'9' }.take(6)}, label={Text("Plate number")}, modifier=Modifier.fillMaxWidth(), singleLine=true, enabled=!loading, colors=ayooOutlinedTextFieldColors().copy(focusedLabelColor=AyooTheme.colors.inputFocusBorder)) }
-            item { OutlinedTextField(password, {password=it}, label={Text("Password")}, visualTransformation=PasswordVisualTransformation(), modifier=Modifier.fillMaxWidth(), singleLine=true, enabled=!loading, colors=ayooOutlinedTextFieldColors().copy(focusedLabelColor=AyooTheme.colors.inputFocusBorder)) }
-            item {
-                val strengthColor = when(passwordStrength) { 4, 3 -> AyooTheme.colors.success; 2 -> AyooTheme.colors.warning; else -> MaterialTheme.colorScheme.error }
-                androidx.compose.material3.LinearProgressIndicator(progress=passwordStrength / 4f, modifier=Modifier.fillMaxWidth(), color=strengthColor)
-                Text(listOf("Use at least 8 characters", "Weak", "Fair", "Good", "Strong")[passwordStrength], color=strengthColor, fontSize=12.sp)
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = {
+                    focusManager.clearFocus(force = true); keyboard?.hide()
+                    if (success != null) onBack()
+                    else if (step > 0) { step--; error = null; scope.launch { listState.scrollToItem(0) } }
+                    else { selectionComplete = false; error = null }
+                }, enabled = !loading && preparingPhotos.isEmpty()) { Text("← Back", fontSize = 16.sp) }
+                Spacer(Modifier.weight(1f))
+                Text("AYOO RIDER", fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 8.dp))
             }
-            item { OutlinedTextField(confirmPassword, {confirmPassword=it}, label={Text("Confirm password")}, visualTransformation=PasswordVisualTransformation(), modifier=Modifier.fillMaxWidth(), singleLine=true, enabled=!loading, colors=ayooOutlinedTextFieldColors().copy(focusedLabelColor=AyooTheme.colors.inputFocusBorder)) }
-            item { androidx.compose.ui.viewinterop.AndroidView(factory={picker}, modifier=Modifier.fillMaxWidth().height(440.dp)) }
-        } else {
-            groups[step - 1].forEach { (key, title) ->
-                item(key = key) { RiderRegistrationDocumentPicker(title, "", documents.containsKey(key), enabled = !loading, onProcessingChanged = { preparing -> preparingPhotos = if (preparing) preparingPhotos + key else preparingPhotos - key }) { documents = documents + (key to it); error=null } }
+            if (success == null) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Step ${step + 1} of 4", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.weight(1f))
+                        Text(vehicleType, fontSize = 15.sp, color = AyooMuted)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        repeat(4) { index -> Box(Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(4.dp)).background(if (index <= step) AyooPink else MaterialTheme.colorScheme.surfaceVariant)) }
+                    }
+                }
             }
-        }
-        error?.let { item { Text(it, color=MaterialTheme.colorScheme.error) } }
-        if(loading && step == 3) {
-            item {
-                Text(if(uploadProgress >= 1f) "Processing application…" else "Uploading ${(uploadProgress * 100).toInt()}%")
-                androidx.compose.material3.LinearProgressIndicator(progress=uploadProgress, modifier=Modifier.fillMaxWidth().padding(top=12.dp), color=AyooTheme.colors.inputFocusBorder)
-            }
-        }
-    }
-        if (success == null) {
-            Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal=24.dp, vertical=12.dp), horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                if(step > 0) OutlinedButton(onClick={focusManager.clearFocus(force=true); picker.clearFocus(); keyboard?.hide(); step--;error=null;scope.launch { listState.scrollToItem(0) }}, enabled=!loading, modifier=Modifier.weight(1f).height(56.dp)) { Text("Back") }
-                Button(enabled=!loading && preparingPhotos.isEmpty(), modifier=Modifier.weight(1f).height(56.dp), colors=ButtonDefaults.buttonColors(containerColor=MaterialTheme.colorScheme.primary, contentColor=MaterialTheme.colorScheme.onPrimary), onClick={
-                    focusManager.clearFocus(force=true)
-                    picker.clearFocus()
-                    keyboard?.hide()
-                    if(validate()) {
-                        loading=true
-                        scope.launch {
-                            try {
-                                if(step == 0) {
-                                    val picked = picker.confirmAddress()
-                                    address = picked.address; latitude = picked.latitude; longitude = picked.longitude
-                                }
-                                if(step == 3) {
-                                    if(step == 3) {
-                                        if(groups.flatten().any { !documents.containsKey(it.first) })throw IllegalStateException("Add all required photos.")
-                                        uploadProgress=0f
-                                        success=RiderApiClient.register(name,email.trim(),"+63$phone",password,vehicleType,if(bicycle) "" else vehiclePlate.trim(),documents.filterKeys { key -> groups.flatten().any { it.first == key } },latitude!!,longitude!!,"",address, googleIdToken = googleRegistration?.idToken, googleRegistrationToken = googleRegistration?.registrationToken, operatorCode = if(affiliation=="operator") operatorCode else null) { progress ->
-                                            scope.launch { uploadProgress=progress }
-                                        }
-                                        draft.clear()
-                                        picker.evaluateJavascript("localStorage.removeItem('ayoo.rider.address.v1')", null)
-                                    }
-                                }
-                                if(step < 3) { androidx.compose.runtime.withFrameNanos { }; step++ }
-                                listState.scrollToItem(0)
-                            }catch(e:Exception){error=e.message ?: "Unable to submit application."}
-                            finally{loading=false}
+            LazyColumn(state = listState, modifier = Modifier.weight(1f).fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (success != null) {
+                    item {
+                        Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = AyooTheme.colors.success, modifier = Modifier.size(64.dp))
+                            Text("Application submitted", fontSize = 27.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                            Text("Your application is now awaiting admin approval. You can return to the login screen.", fontSize = 17.sp, lineHeight = 25.sp, color = AyooMuted, textAlign = TextAlign.Center)
+                            Button(onClick = onBack, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = RoundedCornerShape(12.dp)) { Text("Back to login", fontSize = 17.sp) }
                         }
                     }
-                }) { Text(if(loading) "Please wait…" else if(step == 3) "Submit for approval" else "Next →") }
+                } else {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(titles[step], fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
+                            Text(descriptions[step], fontSize = 16.sp, lineHeight = 23.sp, color = AyooMuted)
+                            if (step == 0) {
+                                Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(12.dp)) {
+                                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(if (affiliation == "operator") operatorLabel else "Direct AYOO Rider", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                                            Text(vehicleType, fontSize = 14.sp, color = AyooMuted)
+                                        }
+                                        TextButton(onClick = { selectionComplete = false; error = null }, enabled = !loading) { Text("Change", fontSize = 15.sp) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (step == 0) {
+                        item { RegistrationInput("First name", firstName, { firstName = it.take(50) }, !loading) }
+                        item { RegistrationInput("Last name", lastName, { lastName = it.take(50) }, !loading) }
+                        item { RegistrationInput("Middle name (optional)", middleName, { middleName = it.take(50) }, !loading) }
+                        item {
+                            RegistrationInput("Email address", email, { email = it }, !loading, readOnly = googleRegistration != null, keyboardType = KeyboardType.Email, hint = if (googleRegistration != null) "Google account verified" else null)
+                        }
+                        item {
+                            RegistrationInput("Mobile number", phone, { phone = normalizeRiderMobile(it) }, !loading, keyboardType = KeyboardType.Phone, hint = "10 digits starting with 9", prefix = "+63 ")
+                        }
+                        if (!bicycle) item {
+                            RegistrationInput("Plate number", vehiclePlate, { vehiclePlate = it.uppercase(Locale.ROOT).filter { char -> char in 'A'..'Z' || char in '0'..'9' }.take(6) }, !loading)
+                        }
+                        item {
+                            RegistrationInput("Password", password, { password = it }, !loading, keyboardType = KeyboardType.Password, secret = !showPassword, toggleSecret = { showPassword = !showPassword }, toggleLabel = if (showPassword) "Hide" else "Show", hint = "Use at least 8 characters")
+                            if (password.isNotEmpty()) {
+                                val strengthColor = when (passwordStrength) { 4, 3 -> AyooTheme.colors.success; 2 -> AyooTheme.colors.warning; else -> MaterialTheme.colorScheme.error }
+                                androidx.compose.material3.LinearProgressIndicator(progress = passwordStrength / 4f, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), color = strengthColor)
+                                Text(listOf("Too short", "Weak", "Fair", "Good", "Strong")[passwordStrength], fontSize = 14.sp, color = strengthColor)
+                            }
+                        }
+                        item { RegistrationInput("Confirm password", confirmPassword, { confirmPassword = it }, !loading, keyboardType = KeyboardType.Password, secret = !showConfirmPassword, toggleSecret = { showConfirmPassword = !showConfirmPassword }, toggleLabel = if (showConfirmPassword) "Hide" else "Show") }
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                RegistrationFieldLabel("Home address")
+                                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
+                                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Text(if (address.isNotBlank() && latitude != null && longitude != null) address else "Set your exact location on the map", fontSize = 17.sp, lineHeight = 23.sp)
+                                        Text(if (latitude != null && longitude != null) "Location confirmed" else "Search your address, use GPS, or move the map pin.", fontSize = 15.sp, color = AyooMuted)
+                                        OutlinedButton(onClick = { focusManager.clearFocus(force = true); keyboard?.hide(); mapError = null; showMap = true }, enabled = !loading, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                                            Text(if (latitude != null && longitude != null) "Change location" else "Open full-screen map", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        groups[step - 1].forEach { (key, title) ->
+                            item(key = key) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(if (documents.containsKey(key)) "Photo added" else "Required photo", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (documents.containsKey(key)) AyooTheme.colors.success else AyooMuted)
+                                        Spacer(Modifier.weight(1f))
+                                        if (key in preparingPhotos) Text("Preparing…", fontSize = 14.sp, color = AyooMuted)
+                                    }
+                                    RiderRegistrationDocumentPicker(title, "", documents.containsKey(key), enabled = !loading, onProcessingChanged = { preparing -> preparingPhotos = if (preparing) preparingPhotos + key else preparingPhotos - key }) { documents = documents + (key to it); error = null }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (success == null) {
+                Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 15.sp, lineHeight = 20.sp) }
+                        if (loading && step == 3) {
+                            Text(if (uploadProgress >= 1f) "Processing application…" else "Uploading ${(uploadProgress * 100).toInt()}%", fontSize = 15.sp)
+                            androidx.compose.material3.LinearProgressIndicator(progress = uploadProgress, modifier = Modifier.fillMaxWidth(), color = AyooTheme.colors.inputFocusBorder)
+                        }
+                        Button(enabled = !loading && preparingPhotos.isEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = RoundedCornerShape(12.dp), onClick = {
+                            focusManager.clearFocus(force = true); keyboard?.hide()
+                            if (validate()) {
+                                if (step < 3) { step++; error = null; scope.launch { listState.scrollToItem(0) } }
+                                else {
+                                    loading = true
+                                    scope.launch {
+                                        try {
+                                            if (groups.flatten().any { !documents.containsKey(it.first) }) throw IllegalStateException("Add all required photos.")
+                                            val lat = latitude ?: throw IllegalStateException("Confirm your address first.")
+                                            val lng = longitude ?: throw IllegalStateException("Confirm your address first.")
+                                            uploadProgress = 0f
+                                            success = RiderApiClient.register(name, email.trim(), "+63$phone", password, vehicleType, if (bicycle) "" else vehiclePlate.trim(), documents.filterKeys { key -> groups.flatten().any { it.first == key } }, lat, lng, "", address, googleIdToken = googleRegistration?.idToken, googleRegistrationToken = googleRegistration?.registrationToken, operatorCode = if (affiliation == "operator") operatorCode else null) { progress -> scope.launch { uploadProgress = progress } }
+                                            draft.clear()
+                                            picker.evaluateJavascript("localStorage.removeItem('ayoo.rider.address.v1')", null)
+                                            listState.scrollToItem(0)
+                                        } catch (e: Exception) { error = e.message ?: "Unable to submit application." }
+                                        finally { loading = false }
+                                    }
+                                }
+                            }
+                        }) {
+                            Text(if (loading) "Submitting…" else if (step == 3) "Submit application" else "Continue", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
             }
         }
     }
 }
+
+@Composable
+private fun RegistrationChoice(title: String, description: String, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    Surface(shape = RoundedCornerShape(14.dp), color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(if (selected) 2.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)) {
+        Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                val textColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                Text(title, fontSize = 18.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold, color = textColor)
+                Text(description, fontSize = 15.sp, lineHeight = 21.sp, color = if (selected) textColor else AyooMuted)
+            }
+            RadioButton(selected = selected, onClick = null, enabled = enabled, modifier = Modifier.padding(start = 12.dp))
+        }
+    }
+}
+
+@Composable
+private fun RegistrationFieldLabel(label: String) {
+    Text(label, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
+}
+
+@Composable
+private fun RegistrationInput(label: String, value: String, onChange: (String) -> Unit, enabled: Boolean,
+    readOnly: Boolean = false, keyboardType: KeyboardType = KeyboardType.Text, hint: String? = null,
+    prefix: String? = null, secret: Boolean = false, toggleSecret: (() -> Unit)? = null, toggleLabel: String = "Show") {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        RegistrationFieldLabel(label)
+        OutlinedTextField(value = value, onValueChange = onChange, enabled = enabled, readOnly = readOnly,
+            singleLine = true, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp), shape = RoundedCornerShape(12.dp),
+            colors = ayooOutlinedTextFieldColors(), textStyle = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp),
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
+            prefix = prefix?.let { text -> { Text(text, fontSize = 17.sp) } },
+            trailingIcon = toggleSecret?.let { action -> { TextButton(onClick = action, enabled = enabled) { Text(toggleLabel, fontSize = 14.sp) } } },
+            placeholder = { Text(label, fontSize = 16.sp) })
+        hint?.let { Text(it, fontSize = 14.sp, lineHeight = 20.sp, color = AyooMuted) }
+    }
 }
 
 @Composable
