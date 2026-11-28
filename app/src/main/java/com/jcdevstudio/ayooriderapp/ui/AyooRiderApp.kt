@@ -709,6 +709,13 @@ internal suspend fun resolveRiderRegistrationLocation(context: Context): Pair<Do
 
 @Composable
 internal fun RiderRegister(onBack: () -> Unit, googleRegistration: RiderGoogleRegistrationRequired? = null) {
+    com.jcdevstudio.ayooriderapp.ui.theme.AyooriderappTheme(themeMode = AyooThemeMode.LIGHT) {
+        RiderRegisterContent(onBack, googleRegistration)
+    }
+}
+
+@Composable
+private fun RiderRegisterContent(onBack: () -> Unit, googleRegistration: RiderGoogleRegistrationRequired?) {
     val draft = rememberRegistrationDraft(googleRegistration?.email?.trim()?.lowercase(java.util.Locale.ROOT).orEmpty())
     val scope = rememberCoroutineScope()
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
@@ -814,42 +821,20 @@ internal fun RiderRegister(onBack: () -> Unit, googleRegistration: RiderGoogleRe
     val titles = listOf("Personal details", "Verification", if (bicycle) "Valid ID" else "Driver’s license", "Vehicle photos")
     val listState = rememberLazyListState()
     var showMap by remember { mutableStateOf(false) }
-    var mapError by remember { mutableStateOf<String?>(null) }
-    var confirmingMap by remember { mutableStateOf(false) }
     var showPassword by remember { mutableStateOf(false) }
     var showConfirmPassword by remember { mutableStateOf(false) }
-    val picker = rememberRiderAddressPicker(if (address.isNotBlank() && latitude != null && longitude != null) RiderPickedAddress(address, latitude!!, longitude!!) else null) { _, _, _ -> }
     if (showMap) {
-        BackHandler(enabled = true) { if (!confirmingMap) showMap = false }
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { showMap = false }, enabled = !confirmingMap) { Text("← Back", fontSize = 16.sp) }
-                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text("Pin your address", fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-                androidx.compose.ui.viewinterop.AndroidView(factory = { picker }, modifier = Modifier.weight(1f).fillMaxWidth())
-                Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        mapError?.let { Text(it, fontSize = 15.sp, color = MaterialTheme.colorScheme.error) }
-                        Button(onClick = {
-                            picker.clearFocus(); keyboard?.hide(); mapError = null; confirmingMap = true
-                            scope.launch {
-                                try {
-                                    val picked = picker.confirmAddress()
-                                    address = picked.address; latitude = picked.latitude; longitude = picked.longitude
-                                    error = null; showMap = false
-                                } catch (e: Exception) { mapError = e.message ?: "Unable to confirm the address. Try again." }
-                                finally { confirmingMap = false }
-                            }
-                        }, enabled = !confirmingMap, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
-                            Text(if (confirmingMap) "Confirming…" else "Use this address", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
+        RiderNativeAddressPicker(
+            initialAddress = if (address.isNotBlank() && latitude != null && longitude != null) RiderPickedAddress(address, latitude!!, longitude!!) else null,
+            onBack = { showMap = false },
+            onSelected = { picked ->
+                address = picked.address
+                latitude = picked.latitude
+                longitude = picked.longitude
+                error = null
+                showMap = false
             }
-        }
+        )
         return
     }
     fun validate(): Boolean {
@@ -946,7 +931,7 @@ internal fun RiderRegister(onBack: () -> Unit, googleRegistration: RiderGoogleRe
                                         if (address.isNotBlank() && latitude != null && longitude != null) {
                                             Text(address, fontSize = 17.sp, lineHeight = 23.sp)
                                         }
-                                        OutlinedButton(onClick = { focusManager.clearFocus(force = true); keyboard?.hide(); mapError = null; showMap = true }, enabled = !loading, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                                        OutlinedButton(onClick = { focusManager.clearFocus(force = true); keyboard?.hide(); showMap = true }, enabled = !loading, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                                             Text(if (latitude != null && longitude != null) "Change location" else "Pin on map", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
@@ -984,7 +969,6 @@ internal fun RiderRegister(onBack: () -> Unit, googleRegistration: RiderGoogleRe
                                             uploadProgress = 0f
                                             success = RiderApiClient.register(name, email.trim(), "+63$phone", password, vehicleType, if (bicycle) "" else vehiclePlate.trim(), documents.filterKeys { key -> groups.flatten().any { it.first == key } }, lat, lng, "", address, googleIdToken = googleRegistration?.idToken, googleRegistrationToken = googleRegistration?.registrationToken, operatorCode = if (affiliation == "operator") operatorCode else null) { progress -> scope.launch { uploadProgress = progress } }
                                             draft.clear()
-                                            picker.evaluateJavascript("localStorage.removeItem('ayoo.rider.address.v1')", null)
                                             listState.scrollToItem(0)
                                         } catch (e: Exception) { error = e.message ?: "Unable to submit application." }
                                         finally { loading = false }
