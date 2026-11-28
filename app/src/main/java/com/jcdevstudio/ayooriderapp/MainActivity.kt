@@ -33,9 +33,9 @@ class MainActivity : ComponentActivity() {
                 val initial = if (saved != null) {
                     AyooThemeMode.fromStorage(saved)
                 } else if (preferences.contains("dark_mode")) {
-                    if (preferences.getBoolean("dark_mode", true)) AyooThemeMode.DARK else AyooThemeMode.LIGHT
+                    if (preferences.getBoolean("dark_mode", false)) AyooThemeMode.DARK else AyooThemeMode.LIGHT
                 } else {
-                    AyooThemeMode.DARK
+                    AyooThemeMode.LIGHT
                 }
                 mutableStateOf(initial)
             }
