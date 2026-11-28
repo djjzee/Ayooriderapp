@@ -756,7 +756,7 @@ private fun riderFreeMapStyle(dark: Boolean): String =
     if (dark) "https://tiles.openfreemap.org/styles/dark"
     else "https://tiles.openfreemap.org/styles/liberty"
 
-private fun createRiderFreeMapView(context: Context): MapView {
+internal fun createRiderFreeMapView(context: Context): MapView {
     // Explicitly lock to OpenGL. Auto-detection can choose Vulkan on modern phones,
     // which is unavailable in the OpenGL-only SDK flavor.
     MapLibre.getInstance(context, null, WellKnownTileServer.MapLibre, RenderingEngine.Type.OPENGL)
@@ -769,7 +769,7 @@ private fun createRiderFreeMapView(context: Context): MapView {
 // opens a dialog, leaves for external navigation, or backgrounds the app.
 // Merely calling onResume once at construction leaves the renderer stale.
 @Composable
-private fun RiderFreeMapLifecycle(mapView: MapView) {
+internal fun RiderFreeMapLifecycle(mapView: MapView) {
     val activity = LocalContext.current.findActivity()
     val owner = activity as? LifecycleOwner
     DisposableEffect(mapView, owner) {
@@ -846,7 +846,7 @@ private fun drawRiderHeatCircle(map: MapLibreMap, center: LatLng, radiusMeters: 
     map.addPolygon(PolygonOptions().addAll(points).fillColor(color).strokeColor(android.graphics.Color.TRANSPARENT))
 }
 
-private fun configureLightweight2DMap(map: MapLibreMap) {
+internal fun configureLightweight2DMap(map: MapLibreMap) {
     map.uiSettings.isTiltGesturesEnabled = false
     map.uiSettings.isRotateGesturesEnabled = false
     map.uiSettings.isCompassEnabled = false
