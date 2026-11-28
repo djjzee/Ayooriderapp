@@ -42,7 +42,16 @@ class RiderAddressWebView(context: Context) : WebView(context) {
         val pending = CompletableDeferred<RiderPickedAddress>()
         pendingConfirmation = pending
         try {
-            evaluateJavascript("window.confirmRiderAddress ? window.confirmRiderAddress() : window.RiderAddress.resolved(JSON.stringify({error:'The map is still loading. Please try again.'}))", null)
+            evaluateJavascript("""
+                (async function(){
+                    if(!window.confirmRiderAddress || !window.resolveRiderAddress){
+                        window.RiderAddress.resolved(JSON.stringify({error:'The map is still loading. Please try again.'}));return;
+                    }
+                    try{await window.resolveRiderAddress();}
+                    catch(_){document.getElementById('confirmPin')?.click();}
+                    await window.confirmRiderAddress();
+                })()
+            """.trimIndent(), null)
             withTimeout(20_000L) { pending.await() }
         } finally {
             if (pendingConfirmation === pending) pendingConfirmation = null
@@ -88,7 +97,8 @@ fun rememberRiderAddressPicker(initialAddress: RiderPickedAddress? = null, onSel
                         #suggestions:empty{display:none}
                         #suggestions button{font-size:15px;border-bottom:1px solid #eee}
                         #map{flex:1 1 0;min-height:80px;height:auto!important;border-radius:12px}
-                        #confirmPin,#current{flex:0 0 auto;margin:0;border-radius:10px;text-align:center;padding:10px;font-size:15px}
+                        #confirmPin{display:none!important}
+                        #current{flex:0 0 auto;margin:0;border-radius:10px;text-align:center;padding:10px;font-size:15px}
                         #current{color:#7321aa;background:#f3eafa}
                         #status{flex:0 0 auto;font-size:14px;line-height:1.25;padding:0;max-height:3.8em;overflow:auto;color:#493753}
                         body>small{flex:0 0 auto;line-height:1.2;font-size:10px!important}
