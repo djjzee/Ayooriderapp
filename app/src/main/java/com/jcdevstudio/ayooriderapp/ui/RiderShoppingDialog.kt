@@ -155,7 +155,7 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) { store.optString("logo_url").takeIf{it.isNotBlank()}?.let{RiderRemoteImage(it,Modifier.size(58.dp))};Column{Text(store.optString("name","Pickup store"),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);Text(store.optString("address"))} }
             HorizontalDivider();Text("Customer",fontWeight=FontWeight.SemiBold);Text(customer.optString("name","AYOO customer"));Text("Delivery address",fontWeight=FontWeight.SemiBold);Text(customer.optString("delivery_address"));Text("Estimated store cost",fontWeight=FontWeight.SemiBold);Money(s.optLong("estimated_cents"))
         } }
-        Surface(shape=RoundedCornerShape(16.dp),color=MaterialTheme.colorScheme.primaryContainer) { Text("Buy the listed items, confirm availability, enter the cashier total, then scan the store QR.",Modifier.padding(16.dp),color=MaterialTheme.colorScheme.onPrimaryContainer) }
+        Surface(shape=RoundedCornerShape(12.dp),color=MaterialTheme.colorScheme.primaryContainer) { Text("Confirm items, enter the cashier total, then scan the merchant QR.",Modifier.padding(16.dp),color=MaterialTheme.colorScheme.onPrimaryContainer) }
         Text("Out-of-stock choice: ${s.optString("preference").replace('_',' ')}",style=MaterialTheme.typography.bodyMedium)
         Button(onClick=if(state=="rider_assigned")onStart else onContinue,enabled=!busy,modifier=Modifier.fillMaxWidth().height(54.dp)){Text(if(state=="rider_assigned")"I'm at Pickup" else "Open Shopping Checklist")}
     }
@@ -177,7 +177,7 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
         }
         Surface(
             modifier=Modifier.align(Alignment.BottomCenter).padding(start=14.dp,end=14.dp,bottom=actionBottomGap).fillMaxWidth(),
-            shape=RoundedCornerShape(18.dp),
+            shape=RoundedCornerShape(12.dp),
             shadowElevation=10.dp,
             color=MaterialTheme.colorScheme.surface
         ) {
@@ -202,8 +202,8 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
         if(status !in listOf("purchased","replacement_pending")) {
             OutlinedTextField(itemTotal,{itemTotal=it.filter{ch->ch.isDigit()||ch=='.'}},label={Text("Actual item total (₱)")},supportingText={Text("Correct this if the shelf or cashier price changed.")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),singleLine=true,modifier=Modifier.fillMaxWidth())
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                Button(onClick={onAction("found",JSONObject().put("item_id",id).put("name",original.optString("item_name")).put("quantity",quantity).put("actual_total",itemTotal))},enabled=!busy&&validTotal!=null,modifier=Modifier.weight(1f)){Text(if(status=="found")"✓ Available" else "Available")}
-                OutlinedButton(onClick={onAction("unavailable",JSONObject().put("item_id",id))},enabled=!busy,modifier=Modifier.weight(1f)){Text(if(status in listOf("unavailable","removed"))"✓ Unavailable" else "Unavailable")}
+                Button(onClick={onAction("found",JSONObject().put("item_id",id).put("name",original.optString("item_name")).put("quantity",quantity).put("actual_total",itemTotal))},enabled=!busy&&validTotal!=null,modifier=Modifier.weight(1f).heightIn(min = 52.dp)){Text(if(status=="found")"✓ Available" else "Available")}
+                OutlinedButton(onClick={onAction("unavailable",JSONObject().put("item_id",id))},enabled=!busy,modifier=Modifier.weight(1f).heightIn(min = 52.dp)){Text(if(status in listOf("unavailable","removed"))"✓ Unavailable" else "Unavailable")}
             }
             if(status=="found"&&validTotal!=null&&kotlin.math.abs(validTotal-savedCents/100.0)>.004)Button(onClick={onAction("price",JSONObject().put("item_id",id).put("name",original.optString("item_name")).put("quantity",quantity).put("actual_total",itemTotal))},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("Save corrected price")}
         }
@@ -303,7 +303,7 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
 }
 
 @Composable private fun CallBar(name:String,status:String,seconds:Long){Surface(color=MaterialTheme.colorScheme.tertiaryContainer){Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically){Text("Calling ${name.ifBlank{"customer"}}",Modifier.weight(1f),fontWeight=FontWeight.Bold);Text(if(seconds>0)"%02d:%02d".format(seconds/60,seconds%60) else status)}}}
-@Composable private fun StatusPill(text:String){Surface(shape=RoundedCornerShape(50),color=MaterialTheme.colorScheme.primaryContainer){Text(text,Modifier.padding(horizontal=14.dp,vertical=8.dp),color=MaterialTheme.colorScheme.onPrimaryContainer)}}
+@Composable private fun StatusPill(text:String){Surface(shape=RoundedCornerShape(10.dp),color=MaterialTheme.colorScheme.primaryContainer){Text(text,Modifier.padding(horizontal=14.dp,vertical=8.dp),color=MaterialTheme.colorScheme.onPrimaryContainer)}}
 @Composable private fun Money(cents:Long){Text(peso(cents),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)}
 @Composable private fun SummaryRow(label:String,cents:Long,strong:Boolean=false){Row(Modifier.fillMaxWidth()){Text(label,Modifier.weight(1f),fontWeight=if(strong)FontWeight.Bold else FontWeight.Normal);Text(peso(cents),fontWeight=if(strong)FontWeight.Bold else FontWeight.Normal)}}
 @Composable private fun statusColor(status:String)=when(status){"found","replacement_approved","purchased"->MaterialTheme.colorScheme.primary;"removed"->MaterialTheme.colorScheme.error;else->MaterialTheme.colorScheme.tertiary}
