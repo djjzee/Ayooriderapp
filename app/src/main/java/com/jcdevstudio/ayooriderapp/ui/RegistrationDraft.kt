@@ -45,9 +45,25 @@ internal class RegistrationDraft(context: Context, identityScope: String = "") {
             "map" -> json.getJSONObject("value").let { objectValue -> objectValue.keys().asSequence().associateWith { Base64.decode(objectValue.getString(it), Base64.NO_WRAP) } }
             "int" -> json.getInt("value")
             "double" -> json.getDouble("value")
+            "boolean" -> json.getBoolean("value")
             else -> json.getString("value")
         }
-        value as T
+        // Older versions wrote Boolean draft fields as strings. Normalize those
+        // before returning T: the unchecked generic cast alone cannot catch them.
+        val compatible: Any? = when (fallback) {
+            is Boolean -> when (value) {
+                is Boolean -> value
+                is String -> value.toBooleanStrictOrNull() ?: fallback
+                else -> fallback
+            }
+            is String -> value as? String ?: fallback
+            is Int -> value as? Int ?: fallback
+            is Double -> value as? Double ?: fallback
+            is ByteArray -> value as? ByteArray ?: fallback
+            is Map<*, *> -> value as? Map<*, *> ?: fallback
+            else -> if (fallback == null && (key == "latitude" || key == "longitude")) value as? Double else value
+        }
+        compatible as T
     }.getOrDefault(fallback)
     private fun writeSaved(key: String, value: Any?) {
         if(closed) return
@@ -56,6 +72,7 @@ internal class RegistrationDraft(context: Context, identityScope: String = "") {
             null -> json.put("kind", "null")
             is ByteArray -> { json.put("kind", "bytes"); json.put("value", Base64.encodeToString(value, Base64.NO_WRAP)) }
             is Map<*, *> -> { json.put("kind", "map"); val data=JSONObject(); value.forEach { (k,v) -> data.put(k.toString(), Base64.encodeToString(v as ByteArray, Base64.NO_WRAP)) }; json.put("value", data) }
+            is Boolean -> { json.put("kind", "boolean"); json.put("value", value) }
             is Int -> { json.put("kind", "int"); json.put("value", value) }
             is Double -> { json.put("kind", "double"); json.put("value", value) }
             else -> { json.put("kind", "string"); json.put("value", value.toString()) }
