@@ -39,6 +39,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -437,11 +438,11 @@ internal fun RiderMapHomeScreen(
             },
             shape=CircleShape,
             color=if(headingUpEnabled||guidanceActive)Color(0xFF1A73E8) else Color(0xFF101318),
-            shadowElevation=7.dp
+            shadowElevation = 2.dp
         ){
             Box(contentAlignment=Alignment.Center){
                 Icon(painterResource(R.drawable.ayoo_navigation_icon),"Face travel direction",tint=Color.White,modifier=Modifier.size(25.dp))
-                Text("N",modifier=Modifier.align(Alignment.BottomCenter).padding(bottom=2.dp),color=Color.White,fontSize=9.sp,fontWeight=FontWeight.Black)
+                Text("N",modifier=Modifier.align(Alignment.BottomCenter).padding(bottom=2.dp),color=Color.White,fontSize=9.sp,fontWeight=FontWeight.Bold)
             }
         }
 
@@ -451,10 +452,10 @@ internal fun RiderMapHomeScreen(
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Surface(
-                modifier = Modifier.size(36.dp).clickable(onClick = onOpenNotifications),
+                modifier = Modifier.size(48.dp).clickable(onClick = onOpenNotifications),
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 6.dp
+                shadowElevation = 2.dp
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -473,7 +474,7 @@ internal fun RiderMapHomeScreen(
                 else demandPoints=emptyList()
             }
             Surface(
-                modifier = Modifier.size(36.dp).clickable {
+                modifier = Modifier.size(48.dp).clickable {
                     current?.let { point ->
                         val ready = map ?: return@let
                         if (guidanceActive) {
@@ -486,7 +487,7 @@ internal fun RiderMapHomeScreen(
                         }
                     }
                 },
-                shape = CircleShape, color = MaterialTheme.colorScheme.surface, shadowElevation = 6.dp
+                shape = CircleShape, color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -502,18 +503,18 @@ internal fun RiderMapHomeScreen(
         queuedDispatchBooking?.takeIf{!guidanceActive}?.let { queued ->
             Surface(
                 modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(14.dp).fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp), color = RiderPurple, shadowElevation = 8.dp
+                shape = RoundedCornerShape(12.dp), color = RiderPurple, shadowElevation = 2.dp
             ) {
                 Column(Modifier.padding(14.dp)) {
-                    Text("NEXT DELIVERY · ${queued.serviceLabel.uppercase()}", color = MaterialTheme.colorScheme.onSecondary, fontWeight = FontWeight.Black, fontSize = 12.sp)
+                    Text("NEXT DELIVERY · ${queued.serviceLabel.uppercase()}", color = MaterialTheme.colorScheme.onSecondary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     Text(queued.pickupName, color = MaterialTheme.colorScheme.onSecondary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    Text("${queued.referenceNo} · Queued until the current delivery is completed", color = MaterialTheme.colorScheme.onSecondary.copy(alpha=.86f), fontSize = 12.sp)
+                    Text("${queued.referenceNo} · Queued until the current delivery is completed", color = MaterialTheme.colorScheme.onSecondary.copy(alpha=.86f), fontSize = 14.sp)
                 }
             }
         }
 
         val sheetHeight by animateDpAsState(
-            if (guidanceActive) 0.dp else if (sheetExpanded) if (sharedTrip != null) 495.dp else 250.dp else 88.dp,
+            if (guidanceActive) 0.dp else if (sheetExpanded) minOf(maxHeight * 0.76f, if (sharedTrip != null) 540.dp else 320.dp) else 114.dp,
             label = "rider-sheet"
         )
         Surface(
@@ -536,7 +537,7 @@ internal fun RiderMapHomeScreen(
                     )
                 },
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-            color = MaterialTheme.colorScheme.surface, shadowElevation = 14.dp
+            color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp
         ) {
             Column(
                 Modifier.fillMaxWidth()
@@ -547,23 +548,22 @@ internal fun RiderMapHomeScreen(
                     Box(Modifier.size(width = 45.dp, height = 5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outline))
                 }
                 if (activeOrder == null) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (isOnline) "You're online" else "You're offline", Modifier.weight(1f), fontWeight = FontWeight.Black, fontSize = 18.sp)
-                        Surface(
-                            modifier = Modifier.size(40.dp).clickable(enabled = !actionLoading) { toggleOnlineStatus() },
-                            shape = CircleShape,
-                            color = if (isOnline) RiderSuccessFilled else MaterialTheme.colorScheme.surfaceVariant
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                RiderPowerIcon(if (isOnline) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Box(Modifier.size(9.dp).clip(CircleShape).background(if (isOnline) RiderGreen else MaterialTheme.colorScheme.outline))
+                                Text(if (isOnline) "You're online" else "You're offline", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                             }
+                            Text(if (isOnline) "Ready for bookings" else "Not receiving jobs", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                        }
+                        Button(onClick = { toggleOnlineStatus() }, enabled = !actionLoading,
+                            modifier = Modifier.heightIn(min = 52.dp), shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = if (isOnline) RiderSuccessFilled else MaterialTheme.colorScheme.primary)) {
+                            Text(if (actionLoading) "Wait…" else if (isOnline) "Go offline" else "Go online", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
-                if (!sheetExpanded && activeOrder == null) {
-                    Text(if (isOnline) "Watching for ready pickup jobs" else "Tap power to go online", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-                    return@Surface
-                }
+                if (!sheetExpanded && activeOrder == null) return@Surface
                 if (sheetExpanded) {
                     sharedTrip?.let { RiderSharedTripOverview(it, sharedOrders, compact = true) }
                     Spacer(Modifier.height(if (activeOrder != null) 2.dp else 8.dp))
@@ -612,28 +612,32 @@ internal fun RiderMapHomeScreen(
                         CircularProgressIndicator(color = RiderPinkDeep)
                     }
                     else -> {
-                        Text(if (isOnline) "Ready-for-pickup jobs" else "Ready when you are", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                        Text(
-                            if (!isOnline) "Go online to receive jobs near your current location."
-                            else if (availableOrders.isEmpty()) availabilityMessage ?: "Waiting for eligible Ready for pickup orders near you."
-                            else "Nearby Ready for pickup orders are available.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            RiderMetric("Ready jobs", availableOrders.size.toString(), Modifier.weight(1f))
-                            RiderMetric("Today", dashboard?.stats?.todayDeliveries?.toString() ?: "0", Modifier.weight(1f))
-                            RiderMetric("Earnings", pesoMap(dashboard?.stats?.todayEarnings ?: 0.0), Modifier.weight(1f))
+                        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Today's earnings", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                                    Text(pesoMap(dashboard?.stats?.todayEarnings ?: 0.0), color = MaterialTheme.colorScheme.onSurface, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(dashboard?.stats?.todayDeliveries?.toString() ?: "0", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                                    Text("Completed", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                                }
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            Text(if (!isOnline) "Go online to receive jobs." else if (availableOrders.isEmpty()) availabilityMessage ?: "Waiting for nearby jobs." else "${availableOrders.size} ready jobs nearby", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
+                            OutlinedButton(onClick = onOpenJobs, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(10.dp)) {
+                                Text("View jobs", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
-                        Spacer(Modifier.height(12.dp))
-                        OutlinedButton(onClick = onOpenJobs, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("View all ready-for-pickup jobs", color = MaterialTheme.colorScheme.secondary, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
                     }
                 }
             }
         }
         if(guidanceActive)Surface(
             modifier=Modifier.align(Alignment.BottomEnd).padding(18.dp).size(52.dp).clickable{stopHomeGuidance()},
-            shape=CircleShape,color=Color(0xFFC83E4D),shadowElevation=8.dp
+            shape=CircleShape,color=Color(0xFFC83E4D),shadowElevation = 2.dp
         ){Box(contentAlignment=Alignment.Center){Text("×",color=Color.White,fontSize=34.sp,fontWeight=FontWeight.Light)}}
     }
 
@@ -889,10 +893,10 @@ private fun RiderMapControl(
 ) {
     Surface(
         modifier = Modifier
-            .then(if (wide) Modifier.width(70.dp) else Modifier.size(36.dp))
-            .height(36.dp)
+            .then(if (wide) Modifier.width(70.dp) else Modifier.size(48.dp))
+            .height(48.dp)
             .clickable(onClick = onClick),
-        shape = if (wide) RoundedCornerShape(16.dp) else CircleShape,
+        shape = if (wide) RoundedCornerShape(12.dp) else CircleShape,
         color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
         shadowElevation = 3.dp
     ) {
@@ -900,8 +904,8 @@ private fun RiderMapControl(
             Text(
                 label,
                 color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Black,
-                fontSize = if (wide) 11.sp else 18.sp,
+                fontWeight = FontWeight.Bold,
+                fontSize = if (wide) 14.sp else 20.sp,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
@@ -947,7 +951,7 @@ private fun ActiveFoodDeliveryPanel(
                     if (goingToPickup) "Go to pickup" else "Deliver to customer",
                     color = RiderPinkDeep, fontWeight = FontWeight.Bold, fontSize = 16.sp
                 )
-                Text(pesoMap(order.riderEarning), color = RiderPinkDeep, fontWeight = FontWeight.Black, fontSize = 21.sp)
+                Text(pesoMap(order.riderEarning), color = RiderPinkDeep, fontWeight = FontWeight.Bold, fontSize = 21.sp)
             }
             Column(
                 modifier = Modifier.fillMaxWidth().heightIn(max = detailsMaxHeight).verticalScroll(rememberScrollState()),
@@ -981,9 +985,9 @@ private fun ActiveFoodDeliveryPanel(
                 enabled = !navigationStarting
             ) {
                 if (navigationStarting) {
-                    Text("…", color = RiderPinkDeep, fontWeight = FontWeight.Black, fontSize = 19.sp)
+                    Text("…", color = RiderPinkDeep, fontWeight = FontWeight.Bold, fontSize = 19.sp)
                 } else if (navigationActive) {
-                    Text("■", color = RiderPinkDeep, fontWeight = FontWeight.Black, fontSize = 15.sp)
+                    Text("■", color = RiderPinkDeep, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 } else {
                     Icon(
                         painter = painterResource(R.drawable.ayoo_navigation_icon),
@@ -996,8 +1000,8 @@ private fun ActiveFoodDeliveryPanel(
             Button(
                 onClick = onAction,
                 enabled = !loading,
-                modifier = Modifier.weight(1f).height(52.dp),
-                shape = CircleShape,
+                modifier = Modifier.weight(1f).heightIn(min = 56.dp),
+                shape = RoundedCornerShape(10.dp),
                 contentPadding = PaddingValues(horizontal = 8.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = RiderPinkDeep)
             ) {
@@ -1005,8 +1009,8 @@ private fun ActiveFoodDeliveryPanel(
                     primaryActionLabel,
                     color = MaterialTheme.colorScheme.onPrimary,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    maxLines = 1,
+                    fontSize = 16.sp,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center
                 )
@@ -1066,7 +1070,7 @@ private fun RiderActiveRouteRow(
                 Text(label, color = color, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 Text(
                     distance, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = FontWeight.Medium, fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium, fontSize = 14.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
             }
@@ -1084,9 +1088,9 @@ private fun RiderActiveRouteRow(
                 color = if (onNavigate != null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
                 fontWeight = FontWeight.Medium,
                 modifier = if (onNavigate != null) Modifier.clickable(onClick = onNavigate) else Modifier,
-                fontSize = 14.sp,
-                lineHeight = 18.sp,
-                maxLines = 2,
+                fontSize = 16.sp,
+                lineHeight = 21.sp,
+                maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )
         }
@@ -1163,36 +1167,36 @@ private fun RiderDispatchOfferPreview(
             )
             Surface(
                 modifier=Modifier.fillMaxWidth().padding(14.dp),
-                color=AyooTheme.colors.surfaceElevated.copy(alpha=.94f),shape=RoundedCornerShape(16.dp),shadowElevation=8.dp
+                color=AyooTheme.colors.surfaceElevated.copy(alpha=.94f),shape=RoundedCornerShape(12.dp),shadowElevation = 2.dp
             ) {
                 Column(Modifier.padding(15.dp)) {
-                    Text(if(offer.targetState=="queued") "There's a next delivery offer" else "There's an incoming booking",color=MaterialTheme.colorScheme.onSurface,fontSize=22.sp,fontWeight=FontWeight.Black)
-                    Text("Review the full route before accepting",color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=13.sp)
+                    Text(if(offer.targetState=="queued") "Next delivery offer" else "Incoming booking",color=MaterialTheme.colorScheme.onSurface,fontSize=22.sp,fontWeight=FontWeight.Bold)
+                    Text("Review pickup and drop-off",color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize = 14.sp)
                 }
             }
             Surface(
                 modifier=Modifier.align(Alignment.BottomCenter).padding(start=7.dp,end=7.dp,bottom=bookingSheetBottomGap).fillMaxWidth(),
-                shape=RoundedCornerShape(20.dp),
-                color=MaterialTheme.colorScheme.surface,contentColor=MaterialTheme.colorScheme.onSurface,shadowElevation=18.dp
+                shape=RoundedCornerShape(12.dp),
+                color=MaterialTheme.colorScheme.surface,contentColor=MaterialTheme.colorScheme.onSurface,shadowElevation = 2.dp
             ) {
                 Column(
                     Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=9.dp),
                     verticalArrangement=Arrangement.spacedBy(4.dp)
                 ) {
-                    offer.sharedTripSummary?.let { Text(it, color=MaterialTheme.colorScheme.primary, fontWeight=FontWeight.Bold, fontSize=12.sp,maxLines=1,overflow=TextOverflow.Ellipsis) }
-                    Text("${booking.serviceLabel} • ${formatRouteKm(booking.totalRouteKm)} total",color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=13.sp,fontWeight=FontWeight.SemiBold)
+                    offer.sharedTripSummary?.let { Text(it, color=MaterialTheme.colorScheme.primary, fontWeight=FontWeight.Bold, fontSize = 14.sp,maxLines=1,overflow=TextOverflow.Ellipsis) }
+                    Text("${booking.serviceLabel} • ${formatRouteKm(booking.totalRouteKm)} total",color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize = 14.sp,fontWeight=FontWeight.SemiBold)
                     RiderCompactRouteRow(RiderPinkDeep,booking.pickupName,booking.pickupAddress,formatRouteKm(booking.riderToPickupKm),
                             onNavigate = { navigateAddress("Pickup: ${booking.pickupName}",booking.pickupAddress,booking.pickupLatitude,booking.pickupLongitude) })
                     RiderCompactRouteRow(RiderPurple,booking.dropoffName.ifBlank{"Customer"},booking.dropoffAddress,formatRouteKm(booking.pickupToDropoffKm),
                             onNavigate = { navigateAddress("Deliver to customer",booking.dropoffAddress,booking.dropoffLatitude,booking.dropoffLongitude) })
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically) {
-                        Text("You earn",color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=14.sp)
-                        Text(pesoMap(booking.riderEarning),color=RiderPinkDeep,fontWeight=FontWeight.Black,fontSize=18.sp)
+                        Text("You earn",color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=16.sp)
+                        Text(pesoMap(booking.riderEarning),color=MaterialTheme.colorScheme.onSurface,fontWeight=FontWeight.Bold,fontSize=28.sp)
                     }
                     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                        OutlinedButton(onClick=onIgnore,enabled=!loading,modifier=Modifier.weight(1f).height(42.dp),shape=RoundedCornerShape(11.dp)){Text("Ignore",fontSize=14.sp,fontWeight=FontWeight.Bold)}
-                        Button(onClick=onAccept,enabled=!loading&&seconds>0,modifier=Modifier.weight(1f).height(42.dp),shape=RoundedCornerShape(11.dp),colors=ButtonDefaults.buttonColors(containerColor=RiderPinkDeep)){
-                            Text(if(loading)"Accepting…" else "Accept • ${seconds}s",fontWeight=FontWeight.Black,fontSize=14.sp)
+                        OutlinedButton(onClick=onIgnore,enabled=!loading,modifier=Modifier.weight(1f).heightIn(min = 52.dp),shape=RoundedCornerShape(11.dp)){Text("Decline",fontSize=16.sp,fontWeight=FontWeight.SemiBold)}
+                        Button(onClick=onAccept,enabled=!loading&&seconds>0,modifier=Modifier.weight(1f).heightIn(min = 52.dp),shape=RoundedCornerShape(11.dp),colors=ButtonDefaults.buttonColors(containerColor=RiderPinkDeep)){
+                            Text(if(loading)"Accepting…" else "Accept • ${seconds}s",fontWeight=FontWeight.SemiBold,fontSize=16.sp)
                         }
                     }
                 }
@@ -1217,7 +1221,7 @@ private fun RiderMapCancelDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(22.dp),
-        title = { Text("Release booking?", fontWeight = FontWeight.Black) },
+        title = { Text("Release booking?", fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text("The booking will search for another rider. Reserved COD allocation is released. After store purchase or payment starts, contact AYOO for review.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
@@ -1252,10 +1256,10 @@ private fun RiderRouteRow(color: Color, title: String, address: String, distance
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Box(Modifier.padding(top = 4.dp).size(13.dp).clip(CircleShape).background(color))
         Column(Modifier.padding(horizontal = 10.dp).weight(1f)) {
-            Text(title, fontWeight = FontWeight.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(address, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(title, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(address, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Text(distance, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+        Text(distance, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
     }
 }
 
@@ -1263,8 +1267,8 @@ private fun RiderRouteRow(color: Color, title: String, address: String, distance
 private fun RiderMetric(label: String, value: String, modifier: Modifier = Modifier) {
     Card(modifier, shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
         Column(Modifier.fillMaxWidth().padding(11.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(value, fontWeight = FontWeight.Black, color = MaterialTheme.colorScheme.onSurface, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(label, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -1330,27 +1334,27 @@ internal fun RiderJobMapPreview(
         BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             val bookingSheetBottomGap = (maxHeight * 0.12f).coerceIn(72.dp, 110.dp)
             AndroidView(factory = { mapView.apply { getMapAsync { ready -> map = ready; ready.uiSettings.isAttributionEnabled = true; ready.uiSettings.isCompassEnabled = false } } }, modifier = Modifier.fillMaxSize())
-            Surface(modifier = Modifier.fillMaxWidth().padding(14.dp), color = AyooTheme.colors.surfaceElevated.copy(alpha = .94f), shape = RoundedCornerShape(16.dp), shadowElevation = 8.dp) {
+            Surface(modifier = Modifier.fillMaxWidth().padding(14.dp), color = AyooTheme.colors.surfaceElevated.copy(alpha = .94f), shape = RoundedCornerShape(12.dp), shadowElevation = 2.dp) {
                 Column(Modifier.padding(15.dp)) {
-                    Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 22.sp, fontWeight = FontWeight.Black)
-                    Text("Review the full route before accepting", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                    Text(title, color = MaterialTheme.colorScheme.onSurface, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text("Review the full route before accepting", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                 }
             }
-            Surface(modifier = Modifier.align(Alignment.BottomCenter).padding(start = 7.dp, end = 7.dp, bottom = bookingSheetBottomGap).fillMaxWidth(), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface, shadowElevation = 18.dp) {
+            Surface(modifier = Modifier.align(Alignment.BottomCenter).padding(start = 7.dp, end = 7.dp, bottom = bookingSheetBottomGap).fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface, shadowElevation = 2.dp) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Food delivery • ${formatRouteKm(order.totalRouteKm)} total", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Food delivery • ${formatRouteKm(order.totalRouteKm)} total", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     RiderCompactRouteRow(RiderPinkDeep, order.store.name, order.store.address, formatRouteKm(order.riderToStoreKm),
                         onNavigate = { navigateAddress("Pickup: ${order.store.name}",order.store.address,order.store.latitude,order.store.longitude) })
                     RiderCompactRouteRow(RiderPurple, order.customer.name.ifBlank { "Customer" }, order.deliveryAddress, formatRouteKm(order.storeToCustomerKm),
                         onNavigate = { navigateAddress("Deliver to customer",order.deliveryAddress,order.deliveryLatitude,order.deliveryLongitude) })
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        if(order.statusLabel.startsWith("Additional delivery")) Text(order.statusLabel, color=MaterialTheme.colorScheme.primary, fontWeight=FontWeight.Bold, fontSize=12.sp)
+                        if(order.statusLabel.startsWith("Additional delivery")) Text(order.statusLabel, color=MaterialTheme.colorScheme.primary, fontWeight=FontWeight.Bold, fontSize = 14.sp)
                         Text("You earn", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-                        Text(pesoMap(order.riderEarning), color = RiderPinkDeep, fontWeight = FontWeight.Black, fontSize = 18.sp)
+                        Text(pesoMap(order.riderEarning), color = RiderPinkDeep, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        OutlinedButton(onClick = onDismiss, enabled = !loading, modifier = Modifier.weight(1f).height(42.dp), shape = RoundedCornerShape(11.dp)) { Text(dismissLabel, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
-                        Button(onClick = onAccept, enabled = !loading && order.canAccept, modifier = Modifier.weight(1f).height(42.dp), shape = RoundedCornerShape(11.dp), colors = ButtonDefaults.buttonColors(containerColor = RiderPinkDeep)) { Text(if (loading) "Accepting…" else "Accept", fontSize = 14.sp, fontWeight = FontWeight.Black) }
+                        OutlinedButton(onClick = onDismiss, enabled = !loading, modifier = Modifier.weight(1f).heightIn(min = 52.dp), shape = RoundedCornerShape(11.dp)) { Text(dismissLabel, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+                        Button(onClick = onAccept, enabled = !loading && order.canAccept, modifier = Modifier.weight(1f).heightIn(min = 52.dp), shape = RoundedCornerShape(11.dp), colors = ButtonDefaults.buttonColors(containerColor = RiderPinkDeep)) { Text(if (loading) "Accepting…" else "Accept", fontSize = 14.sp, fontWeight = FontWeight.Bold) }
                     }
                 }
             }
@@ -1363,13 +1367,13 @@ private fun RiderCompactRouteRow(color: Color, title: String, address: String, d
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(12.dp).clip(CircleShape).background(color))
         Column(Modifier.padding(horizontal = 8.dp).weight(1f)) {
-            Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Black, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(address + if(onNavigate!=null) "  ↗" else "", color = if(onNavigate!=null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
                 fontWeight = if(onNavigate!=null) FontWeight.SemiBold else FontWeight.Normal,
                 modifier=if(onNavigate!=null) Modifier.clickable(onClick=onNavigate) else Modifier,
-                fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Text(distance, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+        Text(distance, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
     }
 }
 
