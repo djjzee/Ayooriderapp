@@ -65,6 +65,8 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
     var scanReview by remember {mutableStateOf<JSONObject?>(null)}
     var pendingVerifiedQr by remember {mutableStateOf<String?>(null)}
     var cashConfirmOpen by rememberSaveable(orderId) { mutableStateOf(false) }
+    var personalProvider by rememberSaveable(orderId) { mutableStateOf("") }
+    var paymentReference by rememberSaveable(orderId) { mutableStateOf("") }
     val cashRequestKey = rememberSaveable(orderId) { java.util.UUID.randomUUID().toString() }
     var proof by remember {mutableStateOf<JSONObject?>(null)}
     var captureFile by remember {mutableStateOf<java.io.File?>(null)}
@@ -97,13 +99,17 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
             ?:0L)
         var total by remember(savedItemsCents) { mutableStateOf(if(savedItemsCents>0)String.format("%.2f",savedItemsCents/100.0) else "") }
         val enteredCents=(total.toDoubleOrNull()?.times(100))?.let{kotlin.math.round(it).toLong()}?.takeIf{it>0}?:0L
+        val sources=shopping.optJSONObject("store_payment_sources")
+        val riderFundedCod=sources?.optBoolean("rider_funded_cod")==true
+        val showCompanyQr=testMode||!riderFundedCod
+        val externalWalletEnabled=!testMode&&sources?.optBoolean("personal_ewallet")==true
         val state=payment?.optString("status")?:"not_started"
         val canChoosePayment = payment==null || state in listOf("failed","blocked")
         if(payment!=null)AyooPaymentStatusCard(state,payment.optLong("amount_cents"))
         if(state=="cash_declared"){
             ElevatedCard(Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp)) {
                 Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
-                    Text("Cash purchase recorded",fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)
+                    Text("Personal purchase recorded",fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.primary)
                     Text("Your out-of-pocket store purchase is awaiting receipt and Finance verification. It is not earnings or an automatic wallet cashout.",fontSize = 14.sp)
                     Text("Next: photograph the official store receipt and the purchased items.",fontSize = 14.sp,fontWeight=FontWeight.SemiBold)
                 }
@@ -124,27 +130,40 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
         )
         if(canChoosePayment && !scanning) {
             Text("Choose how to pay the store",fontWeight=FontWeight.Bold,fontSize=16.sp)
-            Text("Scan merchant/business QR Ph only (GCash for Business, Maya Business, QR Ph merchant banking QR). Personal GCash, InstaPay transfer QR, and ordinary QR links are not accepted. Verify the store name and cashier amount before payment.",fontSize = 14.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Choose the actual source of store payment. Never pay the same purchase twice.",fontSize=14.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
             if(shopping.optBoolean("cash_advance_enabled")) {
                 OutlinedButton(
                     enabled=!busy&&enteredCents>0,
-                    onClick={cashConfirmOpen=true},
+                    onClick={personalProvider="";paymentReference="";cashConfirmOpen=true},
                     modifier=Modifier.fillMaxWidth().height(56.dp),
                     shape=RoundedCornerShape(14.dp)
-                ) { Text("Pay Cash · My Own Money",fontWeight=FontWeight.Bold) }
-                Text("Personal cash is optional. It will be recorded as a reimbursement claim, not rider earnings. A receipt and independent Finance review are required.",fontSize = 14.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                ) { Text("Personal Cash",fontWeight=FontWeight.Bold) }
+                Text("Pay the cashier yourself, then record the advance and capture the official receipt.",fontSize = 13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 Text("Cash Advance is not enabled yet. Ask AYOO Finance to install the cash ledger.",fontSize = 14.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        if(!cameraGranted&&canChoosePayment)Button(onClick={permission.launch(Manifest.permission.CAMERA)},modifier=Modifier.fillMaxWidth().height(52.dp)){Text("Allow camera to scan")}
-        if(canChoosePayment&&cameraGranted&&!scanning)Button(enabled=!busy&&enteredCents>0,onClick={
+        if(canChoosePayment&&!scanning&&!testMode){
+            if(externalWalletEnabled){
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    OutlinedButton(enabled=!busy&&enteredCents>0,onClick={personalProvider="gcash";paymentReference="";cashConfirmOpen=true},modifier=Modifier.weight(1f)){Text("Personal GCash")}
+                    OutlinedButton(enabled=!busy&&enteredCents>0,onClick={personalProvider="maya";paymentReference="";cashConfirmOpen=true},modifier=Modifier.weight(1f)){Text("Personal Maya")}
+                }
+                Text("Pay in your own GCash or Maya app first. Record the real payment reference and photograph the receipt. AYOO does not send this payment.",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            OutlinedButton(enabled=false,onClick={},modifier=Modifier.fillMaxWidth()){Text("AYOO Pay · Not available")}
+            OutlinedButton(enabled=false,onClick={},modifier=Modifier.fillMaxWidth()){Text("Rider Earnings · Not available")}
+            if(!showCompanyQr)OutlinedButton(enabled=false,onClick={},modifier=Modifier.fillMaxWidth()){Text("AYOO Funds · Not available for this COD")}
+            Text("AYOO-funded payments require verified merchant funding. COD allocation is not spendable money.",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if(showCompanyQr&&!cameraGranted&&canChoosePayment)Button(onClick={permission.launch(Manifest.permission.CAMERA)},modifier=Modifier.fillMaxWidth().height(52.dp)){Text("Allow camera to scan")}
+        if(showCompanyQr&&canChoosePayment&&cameraGranted&&!scanning)Button(enabled=!busy&&enteredCents>0,onClick={
             authorization=null;scanReview=null;pendingVerifiedQr=null;message=""
             // Save cashier quote without reserving company funds for an unknown QR.
             // Merchant identity and cashier total are reviewed after scanning. No money is sent merely by scanning.
             if(testMode) onPrepareTotal(total){scanning=true}
             else onPrepareCashTotal(total){scanning=true}
-        },modifier=Modifier.fillMaxWidth().height(54.dp),shape=RoundedCornerShape(14.dp)){Text("Scan Business QR Ph · Verify Store",fontWeight=FontWeight.Bold)}
+        },modifier=Modifier.fillMaxWidth().height(54.dp),shape=RoundedCornerShape(14.dp)){Text(if(testMode)"Scan TEST merchant QR" else "AYOO Funds · Check Merchant QR",fontWeight=FontWeight.Bold)}
         if(scanning)SecureQrCamera(enteredCents,testMode,onCode={qr->
             scanning=false
             if(testMode) {
@@ -224,32 +243,40 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
         // An unregistered/unsupported QR is NOT a reason to unlock AYOO-funded
         // Purchase Float. Offer Float only after a definitively failed attempt.
         val floatFallback=state in listOf("failed","blocked")
-        if(floatFallback&&float?.optBoolean("enabled")==true&&account?.optString("status")=="active")OutlinedButton(enabled=!busy&&!qrLocked,onClick={send("purchase_float",JSONObject().put("request_key",java.util.UUID.randomUUID().toString()))},modifier=Modifier.fillMaxWidth()){Text("Use Purchase Float (cash backup) · ${account.optLong("balance_cents").let{"₱${"%.2f".format(it/100.0)}"}}")}
+        if(showCompanyQr&&floatFallback&&float?.optBoolean("enabled")==true&&account?.optString("status")=="active")OutlinedButton(enabled=!busy&&!qrLocked,onClick={send("purchase_float",JSONObject().put("request_key",java.util.UUID.randomUUID().toString()))},modifier=Modifier.fillMaxWidth()){Text("Use Purchase Float (cash backup) · ${account.optLong("balance_cents").let{"₱${"%.2f".format(it/100.0)}"}}")}
         if(payment!=null&&state !in listOf("succeeded","cash_declared"))OutlinedButton(enabled=!busy,onClick={send("refresh")},modifier=Modifier.fillMaxWidth()){Text("Check Payment")}
         if(qrLocked&&state !in listOf("succeeded","cash_declared"))Text("Checking payment…",color=MaterialTheme.colorScheme.tertiary)
         if(cashConfirmOpen)AlertDialog(
             onDismissRequest={cashConfirmOpen=false},
-            title={Text("Confirm personal cash payment")},
-            text={Text(
-                (if(testMode)"TEST ONLY — do not pay a real store. " else "")+
-                "Have you ALREADY paid the cashier ₱"+String.format(java.util.Locale.US,"%,.2f",enteredCents/100.0)+
-                " using your OWN money? This records a reimbursement claim, locks QR payment for this order, and requires a photographed receipt. No automatic reimbursement is sent."
-            )},
-            confirmButton={Button(enabled=!busy&&enteredCents>0,onClick={
+            title={Text(if(personalProvider.isEmpty())"Confirm personal cash payment" else "Confirm personal e-wallet payment")},
+            text={Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                Text((if(testMode)"TEST ONLY — do not pay a real store. " else "")+
+                    "Have you ALREADY paid the cashier "+securePeso(enteredCents)+" using your OWN money? This records a personal advance, not an AYOO transfer.")
+                if(personalProvider.isNotEmpty()){
+                    Text("Enter the actual ${if(personalProvider=="gcash") "GCash" else "Maya"} transaction reference. Keep the payment evidence for review.")
+                    OutlinedTextField(value=paymentReference,onValueChange={paymentReference=it.filter{c->c.isLetterOrDigit()||c=='-'}.take(64)},label={Text("Transaction reference")},singleLine=true)
+                }
+                Text("The official receipt and package photos are required. Do not declare a payment that has not been made.")
+            }},
+            confirmButton={Button(enabled=!busy&&enteredCents>0&&(personalProvider.isEmpty()||paymentReference.matches(Regex("[A-Za-z0-9-]{8,64}"))),onClick={
                 cashConfirmOpen=false
                 message=""
-                // Cash uses the approved cashier quote but must NOT reserve AYOO QR funds.
+                val provider=personalProvider
+                val ref=paymentReference
                 onPrepareCashTotal(total){
-                    send("rider_cash_paid",JSONObject().put("request_key",cashRequestKey)){
-                        message="Cash purchase recorded. Capture the official receipt and packed items. Reimbursement requires Finance review."
+                    val body=JSONObject().put("request_key",cashRequestKey)
+                    if(provider.isNotEmpty())body.put("provider",provider).put("payment_reference",ref)
+                    send(if(provider.isEmpty())"rider_cash_paid" else "rider_ewallet_paid",body){
+                        message="Personal purchase recorded. Capture the official receipt and packed items."
+                        paymentReference=""
                     }
                 }
-            }){Text("I've Paid Cash")}},
+            }){Text("I've Already Paid")}},
             dismissButton={TextButton(onClick={cashConfirmOpen=false}){Text("Not Yet")}}
         )
     } else if(section==SecurePabiliSection.PROOF&&payment?.optString("status") in listOf("succeeded","cash_declared")){
         Text("Purchase Proof",style=MaterialTheme.typography.titleLarge)
-        Text(if(shopping.optString("state")=="purchase_completed")"Take the drop-off photo, then complete delivery." else if(payment?.optString("status")=="cash_declared")"Cash declared · take the official receipt and packed-items photos. Finance verifies reimbursement separately." else "Capture the receipt and packed goods, then start delivery.")
+        Text(if(shopping.optString("state")=="purchase_completed")"Take the drop-off photo, then complete delivery." else if(payment?.optString("status")=="cash_declared")"Personal advance declared · take the official receipt and packed-items photos. Keep payment evidence for Finance review." else "Capture the receipt and packed goods, then start delivery.")
         if(!cameraGranted)Button(onClick={permission.launch(Manifest.permission.CAMERA)},modifier=Modifier.fillMaxWidth()){Text("Allow Camera")}
         if(cameraGranted){
         val deliveryStage=shopping.optString("state")=="purchase_completed"
