@@ -103,7 +103,8 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
         val enteredCents=(total.toDoubleOrNull()?.times(100))?.let{kotlin.math.round(it).toLong()}?.takeIf{it>0}?:0L
         val sources=shopping.optJSONObject("store_payment_sources")
         val riderFundedCod=sources?.optBoolean("rider_funded_cod")==true
-        val showCompanyQr=testMode||!riderFundedCod
+        val companyLive=!testMode&&sources?.optBoolean("company_qr_live")==true
+        val showCompanyQr=testMode||companyLive
         val externalWalletEnabled=!testMode&&sources?.optBoolean("personal_ewallet")==true
         val state=payment?.optString("status")?:"not_started"
         val canChoosePayment = payment==null || state in listOf("failed","blocked")
@@ -153,13 +154,17 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
                 }
                 Text("Pay in your own GCash or Maya app first. Record the real payment reference and photograph the receipt. AYOO does not send this payment.",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text("Funding QR verification",fontWeight=FontWeight.Bold)
-            Text("Scan only — no payment or balance deduction. Live transfers are not active yet.",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Funding QR",fontWeight=FontWeight.Bold)
+            Text(if(companyLive)"AYOO Funds: approved LIVE company-funded pilot. AYOO Pay and Rider Earnings: scan only." else "Scan only — live company pilot not eligible for this order. No payment or deduction.",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
             listOf("ayoo_pay" to "AYOO Pay","rider_earnings" to "Rider Earnings","company_funds" to "AYOO Funds").forEach { (source,label) ->
                 OutlinedButton(enabled=!busy&&enteredCents>0,onClick={
-                    previewSource=source;fundingPreview=null;scanReview=null;pendingVerifiedQr=null;authorization=null;message=""
-                    if(cameraGranted)scanning=true else permission.launch(Manifest.permission.CAMERA)
-                },modifier=Modifier.fillMaxWidth().height(54.dp)){Text(label+" · Check QR",fontWeight=FontWeight.Bold)}
+                    previewSource=if(source=="company_funds"&&companyLive)"" else source
+                    fundingPreview=null;scanReview=null;pendingVerifiedQr=null;authorization=null;message=""
+                    if(cameraGranted){
+                        if(source=="company_funds"&&companyLive)onPrepareCashTotal(total){scanning=true}
+                        else scanning=true
+                    }else permission.launch(Manifest.permission.CAMERA)
+                },modifier=Modifier.fillMaxWidth().height(54.dp)){Text(label+if(source=="company_funds"&&companyLive)" · Scan & Pay" else " · Check QR",fontWeight=FontWeight.Bold)}
             }
         }
         if(testMode&&showCompanyQr&&!cameraGranted&&canChoosePayment)Button(onClick={permission.launch(Manifest.permission.CAMERA)},modifier=Modifier.fillMaxWidth().height(52.dp)){Text("Allow camera to scan")}
@@ -250,7 +255,7 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
                                             .put("authorization_id",a.getString("authorization_id"))
                                             .put("authorization_token",a.getString("authorization_token"))){result->
                                             authorization=null
-                                            message="Payment requested. Check for confirmed success before leaving the store."
+                                            message="Payment submitted. Check Payment until provider-confirmed success; do not pay again."
                                         }
                                     }
                                 }
