@@ -241,8 +241,15 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
                             pendingVerifiedQr=null;fundingPreview=null;message=""
                             send("authorize",JSONObject().put("qr_string",qr).put("merchant_confirmed",true).put("funding_source",fundingSource)){a->
                                 if(a.optLong("amount_cents")!=enteredCents){authorization=null;message="Amount changed. No payment sent. Refresh the cashier total."}
-                                else send("confirm",JSONObject().put("authorization_id",a.getString("authorization_id")).put("authorization_token",a.getString("authorization_token"))){
-                                    authorization=null;message="Payment submitted. Wait for provider-confirmed success. Do not pay again."
+                                else send("confirm",JSONObject().put("authorization_id",a.getString("authorization_id")).put("authorization_token",a.getString("authorization_token"))){confirmed->
+                                    authorization=null
+                                    val paymentStatus=confirmed.optJSONObject("payment")?.optString("status").orEmpty()
+                                    message=when(paymentStatus){
+                                        "succeeded"->"Store payment successful. The seller has been paid."
+                                        "failed"->"Payment failed. Do not pay again until the wallet balance and payment status are checked."
+                                        "pending","queued","submitting","unknown_status"->"Payment is being processed. Do not pay again. Refresh to check the confirmed status."
+                                        else->"Payment submitted. Wait for provider-confirmed success. Do not pay again."
+                                    }
                                 }
                             }
                         },modifier=Modifier.fillMaxWidth()){Text("Confirm & Pay "+securePeso(result.optLong("entered_amount_cents")))}
