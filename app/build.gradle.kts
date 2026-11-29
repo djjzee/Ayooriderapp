@@ -34,8 +34,8 @@ android {
         applicationId = "com.jcdevstudio.ayooriderapp.ui"
         minSdk = 24
         targetSdk = 36
-        versionCode = 35
-        versionName = "1.31"
+        versionCode = 36
+        versionName = "1.32"
         buildConfigField("String", "GOOGLE_OAUTH_WEB_CLIENT_ID", "\"$ayooGoogleWebClientId\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
