@@ -102,8 +102,14 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
         var total by remember(savedItemsCents) { mutableStateOf(if(savedItemsCents>0)String.format("%.2f",savedItemsCents/100.0) else "") }
         val enteredCents=(total.toDoubleOrNull()?.times(100))?.let{kotlin.math.round(it).toLong()}?.takeIf{it>0}?:0L
         val sources=shopping.optJSONObject("store_payment_sources")
+        val balances=shopping.optJSONObject("funding_balances")
+        val ayooPayBalance=balances?.optLong("ayoo_pay_cents")?:0L
+        val riderEarningsBalance=balances?.optLong("rider_earnings_cents")?:0L
+        val companyFundBalance=balances?.optLong("company_funds_cents")?:0L
         val riderFundedCod=sources?.optBoolean("rider_funded_cod")==true
         val companyLive=!testMode&&sources?.optBoolean("company_qr_live")==true
+        val ayooPayLive=!testMode&&sources?.optBoolean("ayoo_pay")==true
+        val riderEarningsLive=!testMode&&sources?.optBoolean("rider_earnings")==true
         val showCompanyQr=testMode||companyLive
         val externalWalletEnabled=!testMode&&sources?.optBoolean("personal_ewallet")==true
         val state=payment?.optString("status")?:"not_started"
@@ -154,17 +160,24 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
                 }
                 Text("Pay in your own GCash or Maya app first. Record the real payment reference and photograph the receipt. AYOO does not send this payment.",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text("Funding QR",fontWeight=FontWeight.Bold)
-            Text(if(companyLive)"AYOO Funds: approved LIVE company-funded pilot. AYOO Pay and Rider Earnings: scan only." else "Scan only — live company pilot not eligible for this order. No payment or deduction.",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            listOf("ayoo_pay" to "AYOO Pay","rider_earnings" to "Rider Earnings","company_funds" to "AYOO Funds").forEach { (source,label) ->
-                OutlinedButton(enabled=!busy&&enteredCents>0,onClick={
-                    previewSource=if(source=="company_funds"&&companyLive)"" else source
+            Text("Pay the seller by QR",fontWeight=FontWeight.Bold)
+            Text("Scan the approved seller QR, choose the funding source, and confirm the payment. The app checks the balance before sending.",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            val qrSources=listOf(
+                Triple("ayoo_pay","AYOO Pay",ayooPayLive&&ayooPayBalance>=enteredCents),
+                Triple("rider_earnings","Rider Earnings",riderEarningsLive&&riderEarningsBalance>=enteredCents),
+                Triple("company_funds","AYOO Funds",companyLive&&companyFundBalance>=enteredCents)
+            )
+            qrSources.forEach { (source,label,available) ->
+                OutlinedButton(enabled=!busy&&enteredCents>0&&available,onClick={
+                    previewSource=source
                     fundingPreview=null;scanReview=null;pendingVerifiedQr=null;authorization=null;message=""
-                    if(cameraGranted){
-                        if(source=="company_funds"&&companyLive)onPrepareCashTotal(total){scanning=true}
-                        else scanning=true
-                    }else permission.launch(Manifest.permission.CAMERA)
-                },modifier=Modifier.fillMaxWidth().height(54.dp)){Text(label+if(source=="company_funds"&&companyLive)" · Scan & Pay" else " · Check QR",fontWeight=FontWeight.Bold)}
+                    if(cameraGranted)onPrepareCashTotal(total){scanning=true}
+                    else permission.launch(Manifest.permission.CAMERA)
+                },modifier=Modifier.fillMaxWidth().height(54.dp)){
+                    Text(label+if(available)" · Scan & Pay" else " · Not available / insufficient balance",fontWeight=FontWeight.Bold)
+                }
+                val availableCents=when(source){"ayoo_pay"->ayooPayBalance;"rider_earnings"->riderEarningsBalance;else->companyFundBalance}
+                Text("Available: "+securePeso(availableCents),fontSize=12.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         if(testMode&&showCompanyQr&&!cameraGranted&&canChoosePayment)Button(onClick={permission.launch(Manifest.permission.CAMERA)},modifier=Modifier.fillMaxWidth().height(52.dp)){Text("Allow camera to scan")}
@@ -177,12 +190,13 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
         },modifier=Modifier.fillMaxWidth().height(54.dp),shape=RoundedCornerShape(14.dp)){Text(if(testMode)"Scan TEST merchant QR" else "AYOO Funds · Check Merchant QR",fontWeight=FontWeight.Bold)}
         if(scanning)SecureQrCamera(enteredCents,testMode,onCode={qr->
             scanning=false
-            if(!testMode&&previewSource.isNotEmpty()) {
-                val selected=previewSource
+            if(!testMode) {
+                val selected=previewSource.ifBlank{"company_funds"}
                 send("funding_qr_preview",JSONObject().put("funding_source",selected).put("amount_cents",enteredCents).put("qr_string",qr)){result->
                     fundingPreview=result
-                    pendingVerifiedQr=null;authorization=null
-                    message="Scan completed. No funds sent or deducted."
+                    pendingVerifiedQr=if(result.optBoolean("payment_allowed"))qr else null
+                    authorization=null
+                    message=if(result.optBoolean("payment_allowed"))"QR verified. Check the seller and confirm the payment." else "Scan completed. No funds sent or deducted."
                 }
             } else if(testMode) {
                 // Preserve isolated TEST fixture behavior, never real transfers.
@@ -211,15 +225,29 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
             ElevatedCard(shape=RoundedCornerShape(12.dp)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                     val source=when(result.optString("funding_source")){"ayoo_pay"->"AYOO Pay";"rider_earnings"->"Rider Earnings";else->"AYOO Funds"}
-                    Text(source+" · QR verification only",fontWeight=FontWeight.Bold)
-                    Text(if(result.optBoolean("merchant_qr_detected"))"Merchant QR Ph" else "Non-merchant / personal QR candidate")
-                    Text("QR label: "+result.optString("recipient_label").ifBlank{"Not provided"})
+                    val personalQr=result.optBoolean("personal_qr_detected")
+                    Text(source+" · "+if(personalQr)"Personal GCash P2P" else "Merchant QR Ph",fontWeight=FontWeight.Bold)
+                    Text("Seller: "+result.optString("recipient_label").ifBlank{"Not provided"})
                     Text("Store amount: "+securePeso(result.optLong("entered_amount_cents")))
                     Text(if(result.optBoolean("amount_matches"))"QR amount compatible" else "QR amount mismatch")
-                    Text(if(result.optBoolean("recipient_approved"))"Previously approved recipient record found" else "No approved recipient record matched")
-                    Text("PayMongo dry decode: "+result.optString("provider_decode").replace('_',' '))
-                    Text("No recipient ownership, transfer, or balance deduction verified. Live payment is unavailable.",fontWeight=FontWeight.SemiBold)
-                    TextButton(onClick={fundingPreview=null}){Text("Close")}
+                    Text(if(result.optBoolean("recipient_approved"))"Approved recipient matched" else "No approved recipient record matched")
+                    Text("Selected source balance: "+securePeso(result.optLong("source_available_cents")))
+                    Text("PayMongo QR decode: "+result.optString("provider_decode").replace('_',' '))
+                    Text(if(result.optBoolean("payment_allowed"))"Recipient, amount, funding balance and live payment checks passed. Verify the seller name before confirming." else secureQrReviewMessage(result.optString("reason")),fontWeight=FontWeight.SemiBold)
+                    if(result.optBoolean("payment_allowed")&&pendingVerifiedQr!=null){
+                        Button(enabled=!busy,onClick={
+                            val qr=pendingVerifiedQr?:return@Button
+                            val fundingSource=result.optString("funding_source")
+                            pendingVerifiedQr=null;fundingPreview=null;message=""
+                            send("authorize",JSONObject().put("qr_string",qr).put("merchant_confirmed",true).put("funding_source",fundingSource)){a->
+                                if(a.optLong("amount_cents")!=enteredCents){authorization=null;message="Amount changed. No payment sent. Refresh the cashier total."}
+                                else send("confirm",JSONObject().put("authorization_id",a.getString("authorization_id")).put("authorization_token",a.getString("authorization_token"))){
+                                    authorization=null;message="Payment submitted. Wait for provider-confirmed success. Do not pay again."
+                                }
+                            }
+                        },modifier=Modifier.fillMaxWidth()){Text("Confirm & Pay "+securePeso(result.optLong("entered_amount_cents")))}
+                    }else Text("No money has been sent or deducted.",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    TextButton(onClick={fundingPreview=null;pendingVerifiedQr=null}){Text("Close")}
                 }
             }
         }
@@ -334,11 +362,19 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
 }
 
 private fun secureQrReviewMessage(reason:String):String = when(reason){
-    "merchant_qr_ready_for_rider_confirmation" -> "Check the printed merchant name and cashier amount before confirming payment."
-    "merchant_qr_required_personal_qr_rejected" -> "This is not a supported QR Ph Merchant code. Ask the cashier for their business QR, not a personal transfer QR."
+    "approved_qr_ready_for_rider_confirmation" -> "Check the seller name and the cashier amount before confirming payment."
+    "personal_gcash_recipient_not_approved" -> "This exact Personal GCash QR is not yet approved. Ask the seller to upload it in the Pabili Partner portal and complete Finance approval."
+    "exact_seller_qr_not_approved" -> "This seller QR has not been approved by AYOO Finance."
+    "unsupported_qr_type" -> "This is not a supported Merchant QR or Personal GCash P2P QR."
+    "pabili_partner_store_not_active" -> "This Pabili Partner store is not active or not enabled for the pilot area."
     "store_approval_required" -> "Store purchases are not yet activated for this branch in AYOO."
-    "cashier_or_dynamic_amount_mismatch" -> "The QR amount and locked cashier total differ, or the total was not saved."
-    "payment_already_attempted_hold" -> "A payment was already attempted. Resolve its provider status before any retry."
+    "store_amount_mismatch" -> "The QR amount and locked cashier total differ, or the total was not saved."
+    "payment_already_attempted" -> "A payment was already attempted. Resolve its provider status before any retry."
+    "selected_funding_balance_insufficient" -> "The selected funding source does not have enough available balance."
+    "company_purchase_fund_or_fee_insufficient" -> "The AYOO Purchase Fund cannot cover the payment and reserved fee."
+    "cash_cod_not_eligible_for_company_funding" -> "This COD order is outside the approved Pabili Partner funding pilot."
+    "recipient_purchase_cap_exceeded" -> "The purchase exceeds the configured PHP 2,000 per-order limit."
+    "live_provider_or_order_gate_not_ready" -> "The LIVE PayMongo transfer contract or order eligibility has not been approved yet."
     "outgoing_provider_not_authorized" -> "Live outgoing QR payment is not yet authorized for AYOO's PayMongo account."
     else -> "Payment is held for secure Finance review."
 }
