@@ -212,12 +212,17 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
                 Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                     val source=when(result.optString("funding_source")){"ayoo_pay"->"AYOO Pay";"rider_earnings"->"Rider Earnings";else->"AYOO Funds"}
                     Text(source+" · QR verification only",fontWeight=FontWeight.Bold)
-                    Text(if(result.optBoolean("merchant_qr_detected"))"Merchant QR Ph" else "Non-merchant / personal QR candidate")
-                    Text("QR label: "+result.optString("recipient_label").ifBlank{"Not provided"})
+                    Text(when(result.optString("qr_kind")) {
+                        "merchant_p2m" -> "Merchant QR Ph (P2M)"
+                        "personal_p2p" -> "Personal GCash QR Ph (P2P)"
+                        else -> "Unsupported/non-merchant QR"
+                    })
+                    Text("QR label (not identity proof): "+result.optString("recipient_label").ifBlank{"Not provided"})
                     Text("Store amount: "+securePeso(result.optLong("entered_amount_cents")))
                     Text(if(result.optBoolean("amount_matches"))"QR amount compatible" else "QR amount mismatch")
-                    Text(if(result.optBoolean("recipient_approved"))"Previously approved recipient record found" else "No approved recipient record matched")
-                    Text("PayMongo dry decode: "+result.optString("provider_decode").replace('_',' '))
+                    Text(if(result.optBoolean("recipient_approved"))"Exact recipient previously verified by AYOO" else "Exact QR recipient not yet verified by AYOO")
+                    Text(securePersonalQrPreviewMessage(result.optString("scan_reason")),fontSize=14.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("PayMongo QR dry decode: "+result.optString("provider_decode").replace('_',' ')+" (no payment)")
                     Text("No recipient ownership, transfer, or balance deduction verified. Live payment is unavailable.",fontWeight=FontWeight.SemiBold)
                     TextButton(onClick={fundingPreview=null}){Text("Close")}
                 }
@@ -226,14 +231,14 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
         scanReview?.let {review->
             ElevatedCard(shape=RoundedCornerShape(12.dp)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                    Text("Store Merchant QR Ph · no payment sent",fontWeight=FontWeight.Bold)
+                    Text(if(review.optBoolean("personal_qr_detected"))"Verified Personal GCash QR Ph · no payment sent" else "Store Merchant QR Ph · no payment sent",fontWeight=FontWeight.Bold)
                     Text(
-                        if(review.optBoolean("merchant_qr_detected")) "QR merchant name: ${review.optString("recipient_label")}"
-                        else "Not a supported merchant QR",
+                        if(review.optBoolean("merchant_qr_detected")||review.optBoolean("personal_recipient_verified")) "QR recipient: ${review.optString("recipient_label")}"
+                        else "QR recipient requires separate Finance verification",
                         fontWeight=FontWeight.Bold
                     )
-                    if(review.optBoolean("merchant_qr_detected"))
-                        Text("Confirm this is the cashier's genuine business QR for this store. The name in a QR alone is not verified by AYOO.",fontSize = 14.sp)
+                    if(review.optBoolean("merchant_qr_detected")||review.optBoolean("personal_recipient_verified"))
+                        Text("Check the cashier's intended beneficiary and exact amount. QR labels alone are not identity proof; AYOO approval and PayMongo final settlement are still required.",fontSize = 14.sp)
                     Text("QR: ${review.optString("qr_mode")} · Store amount: ${securePeso(enteredCents)}",fontSize = 14.sp)
                     Text(secureQrReviewMessage(review.optString("reason")),fontSize = 14.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
                     if(review.optBoolean("payment_allowed")&&pendingVerifiedQr!=null){
@@ -333,8 +338,23 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
     }
 }
 
+private fun securePersonalQrPreviewMessage(reason:String):String = when(reason){
+    "cashier_amount_mismatch" -> "QR amount differs from the cashier amount. No payment allowed."
+    "source_is_scan_only" -> "AYOO Pay / Rider Earnings are scan-only and are NOT company payment funds."
+    "personal_gcash_account_not_bound" -> "Personal GCash QR recognized, but the exact QR account is not linked to a Finance-verified seller. No money sent."
+    "personal_qr_recognized_outgoing_not_authorized" -> "Registered personal QR recognized. PayMongo outgoing entitlement and this order's live authorization are still required."
+    "qr_recipient_revoked" -> "The old recipient was revoked; never send funds to this QR."
+    "qr_recipient_not_linked" -> "Exact QR recipient was not found in approved AYOO records."
+    "company_outgoing_not_authorized_in_preview" -> "This screen checked the QR only; it cannot send funds without an eligible live order."
+    else -> "No payment sent. Ask AYOO Finance to review QR association and PayMongo outgoing capability."
+}
+
 private fun secureQrReviewMessage(reason:String):String = when(reason){
     "merchant_qr_ready_for_rider_confirmation" -> "Check the printed merchant name and cashier amount before confirming payment."
+    "verified_personal_qr_ready_for_rider_confirmation" -> "Finance verified this personal GCash account for the store. Check beneficiary and exact amount before you confirm."
+    "personal_gcash_account_not_bound" -> "Personal GCash QR is not bound to the verified seller. Finance must review the exact QR first."
+    "verified_recipient_not_eligible_for_pilot" -> "This recipient is not included in AYOO's approved, one-store live payment pilot."
+    "qrph_merchant_or_verified_personal_required" -> "Scan a QR Ph Merchant or verified Personal GCash QR."
     "merchant_qr_required_personal_qr_rejected" -> "This is not a supported QR Ph Merchant code. Ask the cashier for their business QR, not a personal transfer QR."
     "store_approval_required" -> "Store purchases are not yet activated for this branch in AYOO."
     "cashier_or_dynamic_amount_mismatch" -> "The QR amount and locked cashier total differ, or the total was not saved."
