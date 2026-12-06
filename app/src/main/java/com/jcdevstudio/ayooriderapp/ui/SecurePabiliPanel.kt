@@ -88,7 +88,21 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
         }else {file?.delete();message="Photo cancelled. No evidence was submitted."}
     }
     var cameraGranted by remember {mutableStateOf(ContextCompat.checkSelfPermission(context,Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED)}
-    val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){cameraGranted=it;if(!it)message="Camera permission is required. Ask Admin to review if capture is unavailable."}
+    var startScanAfterPermission by remember {mutableStateOf(false)}
+    var requestedScanTotal by remember {mutableStateOf("")}
+    val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->
+        cameraGranted=granted
+        if(granted&&startScanAfterPermission){
+            startScanAfterPermission=false
+            // Only the already-approved live-company flow prepares the amount;
+            // all other funding sources remain QR preview only.
+            if(previewSource.isEmpty())onPrepareCashTotal(requestedScanTotal){scanning=true}
+            else scanning=true
+        }else if(!granted){
+            startScanAfterPermission=false
+            message="Camera permission denied. Enable Camera in app settings, then try again."
+        }
+    }
     Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
     val payment=shopping.optJSONObject("payment")
     if(section==SecurePabiliSection.PAYMENT) {
@@ -163,7 +177,11 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
                     if(cameraGranted){
                         if(source=="company_funds"&&companyLive)onPrepareCashTotal(total){scanning=true}
                         else scanning=true
-                    }else permission.launch(Manifest.permission.CAMERA)
+                    }else{
+                        requestedScanTotal=total
+                        startScanAfterPermission=true
+                        permission.launch(Manifest.permission.CAMERA)
+                    }
                 },modifier=Modifier.fillMaxWidth().height(54.dp)){Text(label+if(source=="company_funds"&&companyLive)" · Scan & Pay" else " · Check QR",fontWeight=FontWeight.Bold)}
             }
         }
@@ -222,7 +240,7 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
                     Text(if(result.optBoolean("amount_matches"))"QR amount compatible" else "QR amount mismatch")
                     Text(if(result.optBoolean("recipient_approved"))"Exact recipient previously verified by AYOO" else "Exact QR recipient not yet verified by AYOO")
                     Text(securePersonalQrPreviewMessage(result.optString("scan_reason")),fontSize=14.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("PayMongo QR dry decode: "+result.optString("provider_decode").replace('_',' ')+" (no payment)")
+                    Text("QR format checked. PayMongo payment was NOT attempted during preview.")
                     Text("No recipient ownership, transfer, or balance deduction verified. Live payment is unavailable.",fontWeight=FontWeight.SemiBold)
                     TextButton(onClick={fundingPreview=null}){Text("Close")}
                 }
@@ -283,7 +301,15 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
         // Purchase Float. Offer Float only after a definitively failed attempt.
         val floatFallback=state in listOf("failed","blocked")
         if(showCompanyQr&&floatFallback&&float?.optBoolean("enabled")==true&&account?.optString("status")=="active")OutlinedButton(enabled=!busy&&!qrLocked,onClick={send("purchase_float",JSONObject().put("request_key",java.util.UUID.randomUUID().toString()))},modifier=Modifier.fillMaxWidth()){Text("Use Purchase Float (cash backup) · ${account.optLong("balance_cents").let{"₱${"%.2f".format(it/100.0)}"}}")}
-        if(payment!=null&&state !in listOf("succeeded","cash_declared"))OutlinedButton(enabled=!busy,onClick={send("refresh")},modifier=Modifier.fillMaxWidth()){Text("Check Payment")}
+        if(payment!=null&&state !in listOf("succeeded","cash_declared"))OutlinedButton(enabled=!busy,onClick={send("refresh"){result->
+            val verified=result.optJSONObject("payment")?.optString("status") ?: result.optString("status")
+            message=when(verified){
+                "succeeded" -> "Provider-confirmed payment: STORE PAID."
+                "failed" -> "Payment failed. Do not resend without checking Finance records."
+                "unknown_status" -> "Payment still needs reconciliation. Do not send again."
+                else -> "Payment still processing or not confirmed. Do not send again."
+            }
+        }},modifier=Modifier.fillMaxWidth()){Text("Check Payment")}
         if(qrLocked&&state !in listOf("succeeded","cash_declared"))Text("Checking payment…",color=MaterialTheme.colorScheme.tertiary)
         if(cashConfirmOpen)AlertDialog(
             onDismissRequest={cashConfirmOpen=false},
