@@ -76,7 +76,12 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
         if(busy)return;busy=true;scope.launch {
             runCatching {RiderApiClient.securePurchase(token,orderId,body.put("action",action).put("device_hash",device))}
                 .onSuccess {busy=false;done(it);onRefresh()}
-                .onFailure {busy=false;message=securePabiliMessage(it.message)}
+                .onFailure {
+                    busy=false
+                    message=securePabiliMessage(it.message)
+                    // Confirm may have created an attempt before its response failed.
+                    if(action=="confirm")onRefresh()
+                }
         }
     }
     val capture=rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) {saved ->
@@ -121,6 +126,32 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
         val showCompanyQr=testMode||companyLive
         val externalWalletEnabled=!testMode&&sources?.optBoolean("personal_ewallet")==true
         val state=payment?.optString("status")?:"not_started"
+        val processing=state in listOf("queued","submitting","pending")
+        val latestRefresh by rememberUpdatedState(onRefresh)
+        LaunchedEffect(token,orderId,state) {
+            if(!processing)return@LaunchedEffect
+            repeat(8) {
+                delay(5000)
+                if(!busy) {
+                    // Queued means the server has not claimed this send yet. Read
+                    // its state without triggering another submission.
+                    val action=if(state=="queued")"status" else "refresh"
+                    val result=try {
+                        RiderApiClient.securePurchase(token,orderId,JSONObject().put("action",action))
+                    } catch(cancelled:kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch(_:Exception) {
+                        return@repeat
+                    }
+                    val updated=result.optJSONObject("payment")?.optString("status")
+                    if(!updated.isNullOrBlank()&&updated!=state){
+                        message=""
+                        latestRefresh()
+                        return@LaunchedEffect
+                    }
+                }
+            }
+        }
         val canChoosePayment = payment==null || state in listOf("failed","blocked")
         if(payment!=null)AyooPaymentStatusCard(state,payment.optLong("amount_cents"))
         if(state=="cash_declared"){
@@ -282,9 +313,9 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
                                         // queues a payment. Final success is provider-confirmed.
                                         send("confirm",JSONObject()
                                             .put("authorization_id",a.getString("authorization_id"))
-                                            .put("authorization_token",a.getString("authorization_token"))){result->
+                                            .put("authorization_token",a.getString("authorization_token"))){
                                             authorization=null
-                                            message="Payment submitted. Check Payment until provider-confirmed success; do not pay again."
+                                            message=""
                                         }
                                     }
                                 }
@@ -307,7 +338,7 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
         // Purchase Float. Offer Float only after a definitively failed attempt.
         val floatFallback=state in listOf("failed","blocked")
         if(showCompanyQr&&floatFallback&&float?.optBoolean("enabled")==true&&account?.optString("status")=="active")OutlinedButton(enabled=!busy&&!qrLocked,onClick={send("purchase_float",JSONObject().put("request_key",java.util.UUID.randomUUID().toString()))},modifier=Modifier.fillMaxWidth()){Text("Use Purchase Float (cash backup) · ${account.optLong("balance_cents").let{"₱${"%.2f".format(it/100.0)}"}}")}
-        if(payment!=null&&state !in listOf("succeeded","cash_declared"))OutlinedButton(enabled=!busy,onClick={send("refresh"){result->
+        if(state in listOf("queued","submitting","pending","unknown_status"))OutlinedButton(enabled=!busy,onClick={send("refresh"){result->
             val verified=result.optJSONObject("payment")?.optString("status") ?: result.optString("status")
             message=when(verified){
                 "succeeded" -> "Provider-confirmed payment: STORE PAID."
@@ -315,8 +346,7 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
                 "unknown_status" -> "Payment still needs reconciliation. Do not send again."
                 else -> "Payment still processing or not confirmed. Do not send again."
             }
-        }},modifier=Modifier.fillMaxWidth()){Text("Check Payment")}
-        if(qrLocked&&state !in listOf("succeeded","cash_declared"))Text("Checking payment…",color=MaterialTheme.colorScheme.tertiary)
+        }},modifier=Modifier.fillMaxWidth()){Text(if(state=="queued")"Resume payment" else "Refresh status")}
         if(cashConfirmOpen)AlertDialog(
             onDismissRequest={cashConfirmOpen=false},
             title={Text(if(personalProvider.isEmpty())"Confirm personal cash payment" else "Confirm personal e-wallet payment")},
@@ -487,7 +517,14 @@ private fun AyooHybridQrInfo() {
 
 @Composable
 private fun AyooPaymentStatusCard(state:String,amountCents:Long) {
-    ElevatedCard(shape=RoundedCornerShape(12.dp)) {Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically) {Column(Modifier.weight(1f)){Text("Payment status",style=MaterialTheme.typography.labelLarge);Text(state.replace('_',' '),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)};if(amountCents>0)Text(securePeso(amountCents),fontWeight=FontWeight.Bold)}}
+    val label=when(state){
+        "queued" -> "Awaiting submission"
+        "submitting","pending" -> "Processing payment"
+        "unknown_status" -> "Payment needs review"
+        "succeeded" -> "Store paid"
+        else -> state.replace('_',' ')
+    }
+    ElevatedCard(shape=RoundedCornerShape(12.dp)) {Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically) {Column(Modifier.weight(1f)){Text("Payment status",style=MaterialTheme.typography.labelLarge);Text(label,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)};if(amountCents>0)Text(securePeso(amountCents),fontWeight=FontWeight.Bold)}}
 }
 
 @Composable
