@@ -220,7 +220,7 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
                     scanReview=review
                     pendingVerifiedQr=if(review.optBoolean("payment_allowed"))qr else null
                     message=if(review.optBoolean("payment_allowed"))
-                        "Merchant QR scanned. Check the merchant name and cashier amount before confirming."
+                        "Check the recipient and cashier amount before confirming."
                     else "No payment sent. "+secureQrReviewMessage(review.optString("reason"))
                 }
             }
@@ -232,7 +232,7 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
                     Text(source+" · QR verification only",fontWeight=FontWeight.Bold)
                     Text(when(result.optString("qr_kind")) {
                         "merchant_p2m" -> "Merchant QR Ph (P2M)"
-                        "personal_p2p" -> "Personal GCash QR Ph (P2P)"
+                        "personal_p2p" -> "Personal QR Ph (P2P)"
                         else -> "Unsupported/non-merchant QR"
                     })
                     Text("QR label (not identity proof): "+result.optString("recipient_label").ifBlank{"Not provided"})
@@ -249,7 +249,13 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
         scanReview?.let {review->
             ElevatedCard(shape=RoundedCornerShape(12.dp)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-                    Text(if(review.optBoolean("personal_qr_detected"))"Verified Personal GCash QR Ph · no payment sent" else "Store Merchant QR Ph · no payment sent",fontWeight=FontWeight.Bold)
+                    val qrHeading = when {
+                        review.optBoolean("personal_recipient_verified") -> "AYOO-verified Personal GCash QR"
+                        review.optBoolean("personal_qr_detected") -> "Personal QR · AYOO verification required"
+                        review.optBoolean("merchant_qr_detected") -> "Merchant QR Ph"
+                        else -> "Unsupported payment QR"
+                    }
+                    Text(qrHeading,fontWeight=FontWeight.Bold)
                     Text(
                         if(review.optBoolean("merchant_qr_detected")||review.optBoolean("personal_recipient_verified")) "QR recipient: ${review.optString("recipient_label")}"
                         else "QR recipient requires separate Finance verification",
