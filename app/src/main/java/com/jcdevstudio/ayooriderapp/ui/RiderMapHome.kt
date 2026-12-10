@@ -181,6 +181,7 @@ internal fun RiderMapHomeScreen(
     var showShopping by remember { mutableStateOf(false) }
     if(showShopping && activeOrder != null) RiderShoppingDialog(session.token.orEmpty(),activeOrder!!.id) { showShopping=false }
     var showCancelDialog by remember { mutableStateOf(false) }
+    var releaseError by remember { mutableStateOf<String?>(null) }
     var autoAcceptingId by remember { mutableStateOf<Long?>(null) }
     var handoverWaitingOrderId by remember { mutableStateOf<Long?>(null) }
     var deliveryLocationError by remember { mutableStateOf<String?>(null) }
@@ -581,7 +582,10 @@ internal fun RiderMapHomeScreen(
                             onNavigatePickup = { activeOrder?.let { navigateAddress("Pickup: ${it.store.name}", it.store.address, it.store.latitude, it.store.longitude) } },
                             onNavigateDelivery = { activeOrder?.let { navigateAddress("Deliver to customer", it.deliveryAddress, it.deliveryLatitude, it.deliveryLongitude) } },
                             onEndNavigation = { stopHomeGuidance() },
-                            onCancel = { showCancelDialog = true },
+                            onCancel = {
+                                releaseError = null
+                                showCancelDialog = true
+                            },
                             onAction = {
                                 val order = activeOrder ?: return@ActiveFoodDeliveryPanel
                                 if(order.fulfillmentMode=="smart_pabili" && order.status in setOf("rider_assigned","picked_up","on_the_way")) { showShopping=true;return@ActiveFoodDeliveryPanel }
@@ -698,19 +702,24 @@ internal fun RiderMapHomeScreen(
         val order = activeOrder!!
         RiderMapCancelDialog(
             loading = actionLoading,
+            releaseError = releaseError,
             onDismiss = { if (!actionLoading) showCancelDialog = false },
             onConfirm = { reason ->
+                releaseError = null
                 actionLoading = true
                 scope.launch {
                     try {
-                        stopHomeGuidance()
                         RiderApiClient.cancelAssignedOrder(session.token!!, order.id, reason)
+                        stopHomeGuidance()
                         ignoredOrderIds = ignoredOrderIds + order.id
                         showCancelDialog = false
                         refreshData(false)
                         onRefresh()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
                     } catch (e: Exception) {
-                        error = e.message ?: "Unable to cancel this delivery."
+                        releaseError = e.message?.takeIf { it.isNotBlank() }
+                            ?: "Unable to release this booking. Check the order status before trying again."
                     } finally {
                         actionLoading = false
                     }
@@ -1208,6 +1217,7 @@ private fun RiderDispatchOfferPreview(
 @Composable
 private fun RiderMapCancelDialog(
     loading: Boolean,
+    releaseError: String?,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit
 ) {
@@ -1223,7 +1233,13 @@ private fun RiderMapCancelDialog(
         shape = RoundedCornerShape(22.dp),
         title = { Text("Release booking?", fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                if (releaseError != null) {
+                    Text(releaseError, color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
+                }
                 Text("The booking will search for another rider. Reserved COD allocation is released. After store purchase or payment starts, contact AYOO for review.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                 reasons.forEach { reason ->
                     Row(
