@@ -98,6 +98,7 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
     var cameraGranted by remember {mutableStateOf(ContextCompat.checkSelfPermission(context,Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED)}
     var startScanAfterPermission by remember {mutableStateOf(false)}
     var requestedScanTotal by remember {mutableStateOf("")}
+    var scanPayCents by remember(orderId) {mutableStateOf<Long?>(null)}
     val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->
         cameraGranted=granted
         if(granted&&startScanAfterPermission){
@@ -108,6 +109,7 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
             else scanning=true
         }else if(!granted){
             startScanAfterPermission=false
+            scanPayCents=null
             message="Camera permission denied. Enable Camera in app settings, then try again."
         }
     }
@@ -123,6 +125,26 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
             ?:0L)
         var total by remember(savedItemsCents) { mutableStateOf(if(savedItemsCents>0)String.format("%.2f",savedItemsCents/100.0) else "") }
         val enteredCents=(total.toDoubleOrNull()?.times(100))?.let{kotlin.math.round(it).toLong()}?.takeIf{it>0}?:0L
+        fun payReviewedQr(qr:String,approvedCents:Long) {
+            pendingVerifiedQr=null;scanReview=null;message=""
+            onPrepareTotal(total){
+                send("authorize",JSONObject()
+                    .put("qr_string",qr)
+                    .put("merchant_confirmed",true)){authorizationResult->
+                    if(authorizationResult.optLong("amount_cents")!=approvedCents){
+                        authorization=null
+                        message="Amount changed. No payment sent. Refresh the cashier total."
+                    }else{
+                        send("confirm",JSONObject()
+                            .put("authorization_id",authorizationResult.getString("authorization_id"))
+                            .put("authorization_token",authorizationResult.getString("authorization_token"))){
+                            authorization=null
+                            message=""
+                        }
+                    }
+                }
+            }
+        }
         val sources=shopping.optJSONObject("store_payment_sources")
         val riderFundedCod=sources?.optBoolean("rider_funded_cod")==true
         val companyLive=!testMode&&sources?.optBoolean("company_qr_live")==true
@@ -216,19 +238,24 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
             Text("Funding QR",fontWeight=FontWeight.Bold)
             if(!companyLive)Text("AYOO Funds payment is unavailable for this booking.",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
             listOf("ayoo_pay" to "AYOO Pay","rider_earnings" to "Rider Earnings","company_funds" to "AYOO Funds").forEach { (source,label) ->
+                val scanAndPay=source=="company_funds"&&companyLive
                 OutlinedButton(enabled=!busy&&enteredCents>0,onClick={
-                    previewSource=if(source=="company_funds"&&companyLive)"" else source
+                    previewSource=if(scanAndPay)"" else source
+                    scanPayCents=if(scanAndPay)enteredCents else null
                     fundingPreview=null;scanReview=null;pendingVerifiedQr=null;authorization=null;message=""
                     if(cameraGranted){
-                        if(source=="company_funds"&&companyLive)onPrepareCashTotal(total){scanning=true}
+                        if(scanAndPay)onPrepareCashTotal(total){scanning=true}
                         else scanning=true
                     }else{
                         requestedScanTotal=total
                         startScanAfterPermission=true
                         permission.launch(Manifest.permission.CAMERA)
                     }
-                },modifier=Modifier.fillMaxWidth().height(54.dp)){Text(label+if(source=="company_funds"&&companyLive)" · Scan & Pay" else " · Check QR",fontWeight=FontWeight.Bold)}
+                },modifier=Modifier.fillMaxWidth().heightIn(min=54.dp)){
+                    Text(label+if(scanAndPay)" · Scan & Pay ${securePeso(enteredCents)}" else " · Check QR",fontWeight=FontWeight.Bold)
+                }
             }
+            if(companyLive)Text("Scan & Pay sends the displayed amount when the store’s verified Personal GCash QR matches.",fontSize=13.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if(testMode&&showCompanyQr&&!cameraGranted&&canChoosePayment)Button(onClick={permission.launch(Manifest.permission.CAMERA)},modifier=Modifier.fillMaxWidth().height(52.dp)){Text("Allow camera to scan")}
         if(testMode&&showCompanyQr&&canChoosePayment&&cameraGranted&&!scanning)Button(enabled=!busy&&enteredCents>0,onClick={
@@ -240,6 +267,8 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
         },modifier=Modifier.fillMaxWidth().height(54.dp),shape=RoundedCornerShape(14.dp)){Text(if(testMode)"Scan TEST merchant QR" else "AYOO Funds · Check Merchant QR",fontWeight=FontWeight.Bold)}
         if(scanning)SecureQrCamera(enteredCents,testMode,onCode={qr->
             scanning=false
+            val approvedScanAmount=scanPayCents
+            scanPayCents=null
             if(!testMode&&previewSource.isNotEmpty()) {
                 val selected=previewSource
                 send("funding_qr_preview",JSONObject().put("funding_source",selected).put("amount_cents",enteredCents).put("qr_string",qr)){result->
@@ -258,16 +287,20 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
                     else authorization=a
                 }
             } else {
-                // The scanned merchant name is only a QR label, not account
-                // ownership proof. Rider must verify it with the cashier.
-                // Scan itself never sends funds.
                 send("inspect_qr",JSONObject().put("qr_string",qr)){review->
-                    scanReview=review
-                    pendingVerifiedQr=if(review.optBoolean("payment_allowed"))qr else null
-                    message=""
+                    val permitted=review.optBoolean("payment_allowed")
+                    if(permitted&&review.optBoolean("personal_recipient_verified")
+                        &&approvedScanAmount!=null&&approvedScanAmount==enteredCents
+                        &&review.optLong("cashier_amount_cents")==approvedScanAmount){
+                        payReviewedQr(qr,approvedScanAmount)
+                    }else{
+                        scanReview=review
+                        pendingVerifiedQr=if(permitted)qr else null
+                        message=""
+                    }
                 }
             }
-        },onClose={scanning=false})
+        },onClose={scanning=false;scanPayCents=null})
         fundingPreview?.let { result ->
             ElevatedCard(shape=RoundedCornerShape(12.dp)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
@@ -310,27 +343,7 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
                     if(canPay){
                         Button(enabled=!busy,onClick={
                             val qr=pendingVerifiedQr?:return@Button
-                            pendingVerifiedQr=null;scanReview=null;message=""
-                            onPrepareTotal(total){
-                                send("authorize",JSONObject()
-                                    .put("qr_string",qr)
-                                    .put("merchant_confirmed",true)){a->
-                                    if(a.optLong("amount_cents")!=enteredCents){
-                                        authorization=null
-                                        message="Amount changed. No payment sent. Refresh the cashier total."
-                                    } else {
-                                        // Rider already confirmed the merchant and locked amount.
-                                        // One confirmation -> server authorizes, then safely
-                                        // queues a payment. Final success is provider-confirmed.
-                                        send("confirm",JSONObject()
-                                            .put("authorization_id",a.getString("authorization_id"))
-                                            .put("authorization_token",a.getString("authorization_token"))){
-                                            authorization=null
-                                            message=""
-                                        }
-                                    }
-                                }
-                            }
+                            payReviewedQr(qr,enteredCents)
                         },modifier=Modifier.fillMaxWidth()){
                             Text("Pay ${securePeso(enteredCents)}")
                         }
