@@ -37,6 +37,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.common.Barcode
@@ -128,26 +130,30 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
         val state=payment?.optString("status")?:"not_started"
         val processing=state in listOf("queued","submitting","pending")
         val latestRefresh by rememberUpdatedState(onRefresh)
-        LaunchedEffect(token,orderId,state) {
-            if(!processing)return@LaunchedEffect
-            repeat(8) {
-                delay(5000)
-                if(!busy) {
-                    // Queued means the server has not claimed this send yet. Read
-                    // its state without triggering another submission.
-                    val action=if(state=="queued")"status" else "refresh"
+        val lifecycle=LocalLifecycleOwner.current.lifecycle
+        LaunchedEffect(lifecycle,token,orderId,state) {
+            if(!processing&&state!="unknown_status")return@LaunchedEffect
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                var interval=if(state=="unknown_status")15000L else 1000L
+                while(true) {
+                    delay(interval)
+                    interval=(interval*2).coerceAtMost(15000L)
+                    if(busy)continue
+                    // This action never submits a transfer, even if the server
+                    // still has an attempt queued for the booking.
                     val result=try {
+                        val action=if(testMode&&state!="queued")"refresh" else "reconcile"
                         RiderApiClient.securePurchase(token,orderId,JSONObject().put("action",action))
                     } catch(cancelled:kotlinx.coroutines.CancellationException) {
                         throw cancelled
                     } catch(_:Exception) {
-                        return@repeat
+                        continue
                     }
                     val updated=result.optJSONObject("payment")?.optString("status")
                     if(!updated.isNullOrBlank()&&updated!=state){
                         message=""
                         latestRefresh()
-                        return@LaunchedEffect
+                        return@repeatOnLifecycle
                     }
                 }
             }
@@ -338,7 +344,7 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
         // Purchase Float. Offer Float only after a definitively failed attempt.
         val floatFallback=state in listOf("failed","blocked")
         if(showCompanyQr&&floatFallback&&float?.optBoolean("enabled")==true&&account?.optString("status")=="active")OutlinedButton(enabled=!busy&&!qrLocked,onClick={send("purchase_float",JSONObject().put("request_key",java.util.UUID.randomUUID().toString()))},modifier=Modifier.fillMaxWidth()){Text("Use Purchase Float (cash backup) · ${account.optLong("balance_cents").let{"₱${"%.2f".format(it/100.0)}"}}")}
-        if(state in listOf("queued","submitting","pending","unknown_status"))OutlinedButton(enabled=!busy,onClick={send("refresh"){result->
+        if(state=="queued"||state=="unknown_status")OutlinedButton(enabled=!busy,onClick={send(if(state=="queued"||testMode)"refresh" else "reconcile"){result->
             val verified=result.optJSONObject("payment")?.optString("status") ?: result.optString("status")
             message=when(verified){
                 "succeeded" -> "Provider-confirmed payment: STORE PAID."
