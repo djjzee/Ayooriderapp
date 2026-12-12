@@ -45,6 +45,7 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import com.jcdevstudio.ayooriderapp.R
 import com.jcdevstudio.ayooriderapp.core.network.RiderApiClient
+import com.jcdevstudio.ayooriderapp.core.network.RiderApiException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -135,17 +136,24 @@ internal fun SecurePabiliPanel(token:String,orderId:Long,shopping:JSONObject,dev
             if(!processing&&state!="unknown_status")return@LaunchedEffect
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 var interval=if(state=="unknown_status")15000L else 1000L
+                var action=when {
+                    state=="queued" -> "status"
+                    testMode -> "refresh"
+                    else -> "reconcile"
+                }
                 while(true) {
                     delay(interval)
                     interval=(interval*2).coerceAtMost(15000L)
                     if(busy)continue
-                    // This action never submits a transfer, even if the server
-                    // still has an attempt queued for the booking.
                     val result=try {
-                        val action=if(testMode&&state!="queued")"refresh" else "reconcile"
                         RiderApiClient.securePurchase(token,orderId,JSONObject().put("action",action))
                     } catch(cancelled:kotlinx.coroutines.CancellationException) {
                         throw cancelled
+                    } catch(error:RiderApiException) {
+                        // Older servers reconcile a submitted transfer through refresh.
+                        // Queued attempts always use status, which cannot submit them.
+                        if(action=="reconcile"&&error.message=="Unknown purchase action.")action="refresh"
+                        continue
                     } catch(_:Exception) {
                         continue
                     }
@@ -525,7 +533,7 @@ private fun AyooHybridQrInfo() {
 private fun AyooPaymentStatusCard(state:String,amountCents:Long) {
     val label=when(state){
         "queued" -> "Awaiting submission"
-        "submitting","pending" -> "Processing payment"
+        "submitting","pending" -> "Confirming with PayMongo…"
         "unknown_status" -> "Payment needs review"
         "succeeded" -> "Store paid"
         else -> state.replace('_',' ')

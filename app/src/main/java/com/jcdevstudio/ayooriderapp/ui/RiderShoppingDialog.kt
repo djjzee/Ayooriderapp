@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -16,13 +17,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.jcdevstudio.ayooriderapp.calling.CallApi
 import com.jcdevstudio.ayooriderapp.calling.CallEngine
 import com.jcdevstudio.ayooriderapp.core.network.RiderApiClient
+import com.jcdevstudio.ayooriderapp.ui.theme.AyooTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -39,7 +40,6 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var page by rememberSaveable(orderId) { mutableStateOf(ShopPage.PICKUP) }
-    var paymentResultShown by rememberSaveable(orderId) { mutableStateOf(false) }
 
     suspend fun refresh() {
         runCatching { RiderApiClient.shopping(token,orderId=orderId) }
@@ -64,21 +64,17 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
             } else {
                 val paid=s.optJSONObject("payment")?.optString("status") in listOf("succeeded","cash_declared")
                 val deliveryStage=s.optString("state")=="purchase_completed"
-                LaunchedEffect(paid) {
+                LaunchedEffect(paid,deliveryStage) {
                     if(!paid)return@LaunchedEffect
                     if(deliveryStage)page=ShopPage.PROOF
-                    else if(page==ShopPage.PAYMENT&&!paymentResultShown){
-                        paymentResultShown=true
-                        page=ShopPage.RESULT
-                        delay(1400)
-                        if(page==ShopPage.RESULT)page=ShopPage.PROOF
-                    }else if(page !in listOf(ShopPage.RESULT,ShopPage.PROOF))page=ShopPage.PROOF
+                    else if(page !in listOf(ShopPage.RESULT,ShopPage.PROOF))page=ShopPage.RESULT
                 }
+                val visiblePage=if(page==ShopPage.RESULT&&!paid)ShopPage.PAYMENT else page
                 Column(Modifier.fillMaxSize()) {
-                    ShopHeader(title=when(page){ShopPage.PICKUP->"Shop & Deliver";ShopPage.CHECKLIST->"Shopping Checklist";ShopPage.REVIEW->"Review & Pay";ShopPage.PAYMENT->"Store Payment";ShopPage.RESULT->"Payment Result";ShopPage.PROOF->"Purchase Proof"},onBack={if(paid||page==ShopPage.PICKUP)onClose() else page=ShopPage.entries[page.ordinal-1]})
+                    ShopHeader(title=when(visiblePage){ShopPage.PICKUP->"Shop & Deliver";ShopPage.CHECKLIST->"Shopping Checklist";ShopPage.REVIEW->"Review & Pay";ShopPage.PAYMENT->"Store Payment";ShopPage.RESULT->"Payment Result";ShopPage.PROOF->"Purchase Proof"},onBack={if(paid||visiblePage==ShopPage.PICKUP)onClose() else page=ShopPage.entries[visiblePage.ordinal-1]})
                     error?.let { Surface(color=MaterialTheme.colorScheme.errorContainer) { Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically){Text(it,Modifier.weight(1f),color=MaterialTheme.colorScheme.onErrorContainer);TextButton(onClick={error=null}){Text("Dismiss")}} } }
                     Box(Modifier.weight(1f)) {
-                        when(page) {
+                        when(visiblePage) {
                             ShopPage.PICKUP -> PickupPage(s,busy,onStart={act("start"){page=ShopPage.CHECKLIST}},onContinue={page=ShopPage.CHECKLIST})
                             ShopPage.CHECKLIST -> ChecklistPage(s,busy,onAction={a,f->act(a,f)},onReview={page=ShopPage.REVIEW},onCall={CallApi.launch(context,"order",orderId.toString())})
                             ShopPage.REVIEW -> ReviewPage(s,busy,onContinue={page=ShopPage.PAYMENT})
@@ -88,7 +84,7 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
                                 // Rider's own money: validate/lock the cashier total, no QR reserve.
                                 act("cashier_total",JSONObject().put("cashier_total",amount)){ready()}
                             })
-                            ShopPage.RESULT -> PaymentResultPage(s)
+                            ShopPage.RESULT -> PaymentResultPage(s,onContinue={page=ShopPage.PROOF})
                             ShopPage.PROOF -> ProofPage(token,orderId,s,device,busy,onRefresh={scope.launch{refresh()}},
                                 onComplete={amountCents->
                                     if(deliveryStage)scope.launch {
@@ -126,18 +122,22 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
     }
 }
 
-@Composable private fun PaymentResultPage(s:JSONObject) {
+@Composable private fun PaymentResultPage(s:JSONObject,onContinue:()->Unit) {
     val payment=s.optJSONObject("payment")?:JSONObject();val test=s.optBoolean("simulated")||s.optBoolean("sandbox")||s.optBoolean("catalog_test")
-    Column(Modifier.fillMaxSize().padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
-        Surface(modifier=Modifier.size(132.dp),shape=CircleShape,color=Color(0xFF16A34A)) { Box(contentAlignment=Alignment.Center){Text("✓",color=Color.White,style=MaterialTheme.typography.displayLarge,fontWeight=FontWeight.Bold)} }
+    val colors=AyooTheme.colors
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
+        Surface(modifier=Modifier.size(80.dp),shape=CircleShape,color=colors.successSurface,contentColor=colors.success) {
+            Box(contentAlignment=Alignment.Center){Icon(Icons.Default.Check,contentDescription=null,modifier=Modifier.size(44.dp))}
+        }
         val riderCash=payment.optString("source")=="rider_cash"
         Spacer(Modifier.height(22.dp))
-        Text(if(riderCash)"CASH RECORDED" else "PAID",style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold,color=Color(0xFF15803D))
+        Text(if(riderCash)"CASH RECORDED" else "PAID",style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold,color=colors.success)
         Text(if(riderCash)"Receipt review and rider reimbursement pending" else "Store payment confirmed",style=MaterialTheme.typography.titleMedium,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
         Spacer(Modifier.height(18.dp));ElevatedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){SummaryRow("Amount paid",payment.optLong("amount_cents"),true);payment.optString("reference_number").takeIf{it.isNotBlank()}?.let{Text("Reference: $it",style=MaterialTheme.typography.bodySmall)}}}
         if(test)Text("TEST only · no real merchant cash or QR payment must be made",Modifier.padding(top=14.dp),color=MaterialTheme.colorScheme.tertiary)
         if(riderCash)Text("This is not a wallet cashout. AYOO Finance must verify all receipt and delivery evidence before reimbursement.",Modifier.padding(top=8.dp),color=MaterialTheme.colorScheme.onSurfaceVariant,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
-        Spacer(Modifier.height(24.dp));Text("Opening purchase proof…",color=MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(24.dp))
+        Button(onClick=onContinue,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Continue to purchase proof")}
     }
 }
 
