@@ -60,6 +60,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -1700,7 +1701,11 @@ private fun ActiveDeliveryScreen(
 
     val active = orders.firstOrNull { it.status in setOf("rider_assigned", "picked_up", "on_the_way") }
     var shoppingOrderId by remember { mutableStateOf<Long?>(null) }
-    shoppingOrderId?.let { shoppingId -> RiderShoppingDialog(session.token.orEmpty(), shoppingId) { shoppingOrderId = null } }
+    shoppingOrderId?.let { shoppingId ->
+        RiderShoppingDialog(session.token.orEmpty(), shoppingId, orders.firstOrNull { it.id == shoppingId }) {
+            shoppingOrderId = null
+        }
+    }
     val activePabili = pabiliJobs.firstOrNull { it.status in setOf("rider_assigned", "arrived_at_shop", "purchased", "on_the_way") }
     val activePharmacy = pharmacyJobs.firstOrNull { it.status in setOf("rider_assigned", "arrived_at_pharmacy", "picked_up", "on_the_way") }
 
@@ -1784,8 +1789,16 @@ private fun ActiveDeliveryScreen(
         sharedTrip?.let { trip -> item { RiderSharedTripOverview(trip, orders) } }
         error?.let { message -> item { ErrorCard(message) { scope.launch { load() } } } }
         if (loading) item { CenterLoading() }
-        orders.filter { it.fulfillmentMode == "smart_pabili" && (it.shoppingNeedsReconciliation || it.status == "rider_assigned") }.forEach { shoppingOrder ->
-            item { OutlinedButton(onClick = { shoppingOrderId = shoppingOrder.id }, modifier = Modifier.fillMaxWidth()) { Text("Shop & Deliver · purchase funds and receipts · ${shoppingOrder.orderNo}") } }
+        orders.filter {
+            it.fulfillmentMode == "smart_pabili" && (it.shoppingNeedsReconciliation || it.status == "rider_assigned") &&
+                !(it.id == active?.id && it.status == "rider_assigned")
+        }.forEach { shoppingOrder ->
+            item {
+                OutlinedButton(
+                    onClick = { shoppingOrderId = shoppingOrder.id },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                ) { Text("Shop & Deliver · ${shoppingOrder.orderNo.ayooOrderReference()}") }
+            }
         }
         if (!loading && active == null && activePabili == null && activePharmacy == null) item { EmptyCard("You don't have an active delivery.") }
         active?.let { order ->
@@ -2904,8 +2917,8 @@ private fun RiderSettingsScreen(
 private fun DeliveryCard(
     order: RiderOrder,
     showItems: Boolean,
-    onNavigatePickup: (() -> Unit)? = null,
-    onNavigateDelivery: (() -> Unit)? = null,
+    onNavigatePickup: () -> Unit,
+    onNavigateDelivery: () -> Unit,
     actions: @Composable () -> Unit
 ) {
     Card(
@@ -2924,37 +2937,26 @@ private fun DeliveryCard(
                     Text("Earn ${peso(order.riderEarning)}", fontWeight = FontWeight.Bold, color = AyooGreen, fontSize = 17.sp)
                 }
             }
-            HorizontalDivider()
-            Text("🏪 Pickup", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-            Text(order.store.name, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-            Text(
-                order.store.address.ifBlank { "Store address not set" },
-                fontSize = 15.sp,
-                 color = if (onNavigatePickup != null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = if (onNavigatePickup != null) FontWeight.SemiBold else FontWeight.Normal,
-                modifier = if (onNavigatePickup != null) Modifier.clickable(onClick = onNavigatePickup) else Modifier
-            )
-            order.riderToStoreKm?.let { Text("You → pickup: ${String.format(Locale.US, "%.1f", it)} km", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp) }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Icon(painterResource(R.drawable.ic_ayoo_location), contentDescription = null, tint = AyooTheme.colors.iconPrimary, modifier = Modifier.size(20.dp))
-                Text("Deliver to", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-            }
-            Text(order.customer.name, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-            Text(
-                order.deliveryAddress,
-                fontSize = 15.sp,
-                 color = if (onNavigateDelivery != null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = if (onNavigateDelivery != null) FontWeight.SemiBold else FontWeight.Normal,
-                modifier = if (onNavigateDelivery != null) Modifier.clickable(onClick = onNavigateDelivery) else Modifier
-            )
-            if (order.storeToCustomerKm != null || order.totalRouteKm != null) {
-                Text(
-                    buildString {
-                        order.storeToCustomerKm?.let { append("Pickup → customer: ${String.format(Locale.US, "%.1f", it)} km") }
-                        order.totalRouteKm?.let { if (isNotEmpty()) append("  •  "); append("Total ≈ ${String.format(Locale.US, "%.1f", it)} km") }
-                    },
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp
+            OutlinedCard(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
+                RiderRouteAddress(
+                    label = "Pickup",
+                    name = order.store.name,
+                    address = order.store.address,
+                    onNavigate = onNavigatePickup,
+                    distance = order.riderToStoreKm?.let(::formatCompactKm)
                 )
+                HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                RiderRouteAddress(
+                    label = "Drop-off",
+                    name = order.customer.name,
+                    address = order.deliveryAddress,
+                    onNavigate = onNavigateDelivery,
+                    distance = order.storeToCustomerKm?.let(::formatCompactKm)
+                )
+            }
+            order.totalRouteKm?.let {
+                Text("Total route · ${formatCompactKm(it)}", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Text(
                 "${order.paymentMethod.uppercase(Locale.getDefault())} • ${order.mergedOrderCount} order${if (order.mergedOrderCount > 1) "s" else ""} • Total ${peso(order.total)}",

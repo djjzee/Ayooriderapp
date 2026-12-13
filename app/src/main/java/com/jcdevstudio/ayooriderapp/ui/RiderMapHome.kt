@@ -179,7 +179,9 @@ internal fun RiderMapHomeScreen(
     var sheetDragDistance by remember { mutableStateOf(0f) }
     var sheetHeightPx by remember { mutableIntStateOf(0) }
     var showShopping by remember { mutableStateOf(false) }
-    if(showShopping && activeOrder != null) RiderShoppingDialog(session.token.orEmpty(),activeOrder!!.id) { showShopping=false }
+    if (showShopping) activeOrder?.let { order ->
+        RiderShoppingDialog(session.token.orEmpty(), order.id, order) { showShopping = false }
+    }
     var showCancelDialog by remember { mutableStateOf(false) }
     var releaseError by remember { mutableStateOf<String?>(null) }
     var autoAcceptingId by remember { mutableStateOf<Long?>(null) }

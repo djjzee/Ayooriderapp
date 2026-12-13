@@ -1,5 +1,6 @@
 package com.jcdevstudio.ayooriderapp.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -7,6 +8,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.runtime.*
@@ -14,35 +16,47 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.jcdevstudio.ayooriderapp.R
 import com.jcdevstudio.ayooriderapp.calling.CallApi
 import com.jcdevstudio.ayooriderapp.calling.CallEngine
 import com.jcdevstudio.ayooriderapp.core.network.RiderApiClient
+import com.jcdevstudio.ayooriderapp.model.RiderOrder
 import com.jcdevstudio.ayooriderapp.ui.theme.AyooTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.util.UUID
 
-private enum class ShopPage { PICKUP, CHECKLIST, REVIEW, PAYMENT, RESULT, PROOF }
+private enum class ShopPage { PICKUP, CHECKLIST, PAYMENT, RESULT, PROOF }
 
 @Composable
-internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
+internal fun RiderShoppingDialog(
+    token: String,
+    orderId: Long,
+    order: RiderOrder?,
+    loadShopping: suspend () -> JSONObject? = { RiderApiClient.shopping(token, orderId = orderId) },
+    openDirections: ((String, String, Double?, Double?) -> Unit)? = null,
+    onClose: () -> Unit
+) {
     val context=LocalContext.current
     val scope=rememberCoroutineScope()
     val device=remember { securePabiliDevice(context) }
+    val navigate = openDirections ?: rememberRiderAddressNavigation()
     var data by remember(orderId) { mutableStateOf<JSONObject?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var page by rememberSaveable(orderId) { mutableStateOf(ShopPage.PICKUP) }
 
     suspend fun refresh() {
-        runCatching { RiderApiClient.shopping(token,orderId=orderId) }
+        runCatching { loadShopping() }
             .onSuccess { fresh -> data=fresh;error=null }
             .onFailure { error=cleanShoppingMessage(it.message) }
     }
@@ -56,34 +70,70 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
         }
     }
 
-    Dialog(onDismissRequest={},properties=DialogProperties(usePlatformDefaultWidth=false,decorFitsSystemWindows=true)) {
+    val paid = data?.optJSONObject("payment")?.optString("status") in listOf("succeeded", "cash_declared")
+    val visiblePage = if (page == ShopPage.RESULT && !paid) ShopPage.PAYMENT else page
+    fun back() {
+        if (busy) return
+        if (data?.optJSONObject("payment")?.optString("status") in listOf("succeeded", "cash_declared")) {
+            onClose()
+            return
+        }
+        when (page) {
+            ShopPage.PICKUP, ShopPage.PROOF -> onClose()
+            ShopPage.PAYMENT, ShopPage.RESULT -> page = ShopPage.CHECKLIST
+            ShopPage.CHECKLIST -> page = ShopPage.PICKUP
+        }
+    }
+
+    Dialog(
+        onDismissRequest = { back() },
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)
+    ) {
         Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background) {
             val s=data
             if(s==null) Box(Modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
                 Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) { CircularProgressIndicator();Text(error?:"Loading Shop & Deliver…");TextButton(onClick=onClose){Text("Back")} }
             } else {
-                val paid=s.optJSONObject("payment")?.optString("status") in listOf("succeeded","cash_declared")
                 val deliveryStage=s.optString("state")=="purchase_completed"
                 LaunchedEffect(paid,deliveryStage) {
                     if(!paid)return@LaunchedEffect
                     if(deliveryStage)page=ShopPage.PROOF
                     else if(page !in listOf(ShopPage.RESULT,ShopPage.PROOF))page=ShopPage.RESULT
                 }
-                val visiblePage=if(page==ShopPage.RESULT&&!paid)ShopPage.PAYMENT else page
-                Column(Modifier.fillMaxSize()) {
-                    ShopHeader(title=when(visiblePage){ShopPage.PICKUP->"Shop & Deliver";ShopPage.CHECKLIST->"Shopping Checklist";ShopPage.REVIEW->"Review & Pay";ShopPage.PAYMENT->"Store Payment";ShopPage.RESULT->"Payment Result";ShopPage.PROOF->"Purchase Proof"},onBack={if(paid||visiblePage==ShopPage.PICKUP)onClose() else page=ShopPage.entries[visiblePage.ordinal-1]})
+                Column(Modifier.fillMaxSize().imePadding()) {
+                    ShopHeader(
+                        title = when (visiblePage) {
+                            ShopPage.PICKUP -> "Shop & Deliver"
+                            ShopPage.CHECKLIST -> "Shopping Checklist"
+                            ShopPage.PAYMENT -> "Store Payment"
+                            ShopPage.RESULT -> "Payment Result"
+                            ShopPage.PROOF -> "Purchase Proof"
+                        },
+                        onBack = { back() }
+                    )
                     error?.let { Surface(color=MaterialTheme.colorScheme.errorContainer) { Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically){Text(it,Modifier.weight(1f),color=MaterialTheme.colorScheme.onErrorContainer);TextButton(onClick={error=null}){Text("Dismiss")}} } }
                     Box(Modifier.weight(1f)) {
                         when(visiblePage) {
-                            ShopPage.PICKUP -> PickupPage(s,busy,onStart={act("start"){page=ShopPage.CHECKLIST}},onContinue={page=ShopPage.CHECKLIST})
-                            ShopPage.CHECKLIST -> ChecklistPage(s,busy,onAction={a,f->act(a,f)},onReview={page=ShopPage.REVIEW},onCall={CallApi.launch(context,"order",orderId.toString())})
-                            ShopPage.REVIEW -> ReviewPage(s,busy,onContinue={page=ShopPage.PAYMENT})
+                            ShopPage.PICKUP -> PickupPage(
+                                shopping = s,
+                                order = order,
+                                busy = busy,
+                                navigate = navigate,
+                                onStart = { act("start") { page = ShopPage.CHECKLIST } },
+                                onContinue = { page = ShopPage.CHECKLIST }
+                            )
+                            ShopPage.CHECKLIST -> ChecklistPage(
+                                s, busy,
+                                onAction = { action, fields -> act(action, fields) },
+                                onPay = { page = ShopPage.PAYMENT },
+                                onCall = { CallApi.launch(context, "order", orderId.toString()) }
+                            )
                             ShopPage.PAYMENT -> SecurePabiliPanel(token,orderId,s,device,SecurePabiliSection.PAYMENT,onRefresh={scope.launch{refresh()}},onPrepareTotal={amount,ready->
                                 act("cashier_total",JSONObject().put("cashier_total",amount)){act("prepare_purchase"){ready()}}
                             },onPrepareCashTotal={amount,ready->
                                 // Rider's own money: validate/lock the cashier total, no QR reserve.
                                 act("cashier_total",JSONObject().put("cashier_total",amount)){ready()}
-                            })
+                            },preparingTotal=busy)
                             ShopPage.RESULT -> PaymentResultPage(s,onContinue={page=ShopPage.PROOF})
                             ShopPage.PROOF -> ProofPage(token,orderId,s,device,busy,onRefresh={scope.launch{refresh()}},
                                 onComplete={amountCents->
@@ -141,52 +191,160 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
     }
 }
 
-@Composable private fun ShopHeader(title:String,onBack:()->Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically) {
-        TextButton(onClick=onBack){Text("‹ Back")};Text(title,Modifier.weight(1f),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+@Composable
+private fun ShopHeader(title: String, onBack: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 4.dp)
+            .heightIn(min = 56.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+        }
+        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
     }
 }
 
-@Composable private fun PickupPage(s:JSONObject,busy:Boolean,onStart:()->Unit,onContinue:()->Unit) {
-    val store=s.optJSONObject("store")?:JSONObject();val customer=s.optJSONObject("customer")?:JSONObject();val state=s.optString("state")
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
-        StatusPill("Assigned Shop & Deliver")
-        ElevatedCard { Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) { store.optString("logo_url").takeIf{it.isNotBlank()}?.let{RiderRemoteImage(it,Modifier.size(58.dp))};Column{Text(store.optString("name","Pickup store"),style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);Text(store.optString("address"))} }
-            HorizontalDivider();Text("Customer",fontWeight=FontWeight.SemiBold);Text(customer.optString("name","AYOO customer"));Text("Delivery address",fontWeight=FontWeight.SemiBold);Text(customer.optString("delivery_address"));Text("Estimated store cost",fontWeight=FontWeight.SemiBold);Money(s.optLong("estimated_cents"))
-        } }
-        Surface(shape=RoundedCornerShape(12.dp),color=MaterialTheme.colorScheme.primaryContainer) { Text("Confirm items, enter the cashier total, then scan the merchant QR.",Modifier.padding(16.dp),color=MaterialTheme.colorScheme.onPrimaryContainer) }
-        Text("Out-of-stock choice: ${s.optString("preference").replace('_',' ')}",style=MaterialTheme.typography.bodyMedium)
-        Button(onClick=if(state=="rider_assigned")onStart else onContinue,enabled=!busy,modifier=Modifier.fillMaxWidth().height(54.dp)){Text(if(state=="rider_assigned")"I'm at Pickup" else "Open Shopping Checklist")}
+@Composable
+internal fun RiderRouteAddress(
+    label: String,
+    name: String,
+    address: String,
+    onNavigate: () -> Unit,
+    distance: String? = null
+) {
+    val directions = if (label == "Pickup") "Navigate to pickup" else "Navigate to drop-off"
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = directions, onClick = onNavigate)
+            .heightIn(min = 56.dp).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(address.ifBlank { "Address unavailable" }, style = MaterialTheme.typography.bodyMedium)
+            distance?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondaryContainer) {
+            Icon(
+                painterResource(R.drawable.ayoo_navigation_icon),
+                contentDescription = directions,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.size(44.dp).padding(11.dp)
+            )
+        }
     }
 }
 
-@Composable private fun ChecklistPage(s:JSONObject,busy:Boolean,onAction:(String,JSONObject)->Unit,onReview:()->Unit,onCall:()->Unit) {
-    val call by CallEngine.view.collectAsState();val items=s.optJSONArray("items");var unresolved=0
-    if(items!=null)for(i in 0 until items.length())if(items.getJSONObject(i).optString("status") !in listOf("found","replacement_approved","removed","purchased"))unresolved++
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        // Some full-screen dialog/device combinations report a zero navigation
-        // inset. Keep the primary action visibly above that unreliable area.
-        val actionBottomGap=(maxHeight*.08f).coerceIn(56.dp,80.dp)
-        Column(Modifier.fillMaxSize().padding(bottom=actionBottomGap+74.dp)) {
-            if(call.active||call.starting) CallBar(call.name,call.status,call.seconds)
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment=Alignment.CenterVertically){Text("${items?.length()?:0} items",Modifier.weight(1f),style=MaterialTheme.typography.titleMedium);OutlinedButton(onClick=onCall){Text("Call Customer");Spacer(Modifier.width(7.dp));Icon(Icons.Filled.Phone,"Call")}}
-                if(items!=null)for(i in 0 until items.length()) ShoppingItemCard(items.getJSONObject(i),busy,onAction)
-            }
+@Composable
+private fun PickupPage(
+    shopping: JSONObject,
+    order: RiderOrder?,
+    busy: Boolean,
+    navigate: (String, String, Double?, Double?) -> Unit,
+    onStart: () -> Unit,
+    onContinue: () -> Unit
+) {
+    val store = shopping.optJSONObject("store") ?: JSONObject()
+    val customer = shopping.optJSONObject("customer") ?: JSONObject()
+    val pickupAddress = store.optString("address").ifBlank { order?.store?.address.orEmpty() }
+    val dropOffAddress = customer.optString("delivery_address").ifBlank { order?.deliveryAddress.orEmpty() }
+    val snapshotLatitude = store.optDouble("latitude")
+    val snapshotLongitude = store.optDouble("longitude")
+    val snapshotHasPin = snapshotLatitude.isFinite() && snapshotLongitude.isFinite()
+    val arriving = shopping.optString("state") == "rider_assigned"
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        OutlinedCard(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+            RiderRouteAddress(
+                label = "Pickup",
+                name = store.optString("name").ifBlank { order?.store?.name ?: "Pickup store" },
+                address = pickupAddress,
+                onNavigate = {
+                    navigate(
+                        "Navigate to pickup", pickupAddress,
+                        if (snapshotHasPin) snapshotLatitude else order?.store?.latitude,
+                        if (snapshotHasPin) snapshotLongitude else order?.store?.longitude
+                    )
+                }
+            )
+            HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            RiderRouteAddress(
+                label = "Drop-off",
+                name = customer.optString("name").ifBlank { order?.customer?.name ?: "Customer" },
+                address = dropOffAddress,
+                onNavigate = {
+                    navigate("Navigate to drop-off", dropOffAddress, order?.deliveryLatitude, order?.deliveryLongitude)
+                }
+            )
         }
         Surface(
-            modifier=Modifier.align(Alignment.BottomCenter).padding(start=14.dp,end=14.dp,bottom=actionBottomGap).fillMaxWidth(),
-            shape=RoundedCornerShape(12.dp),
-            shadowElevation=10.dp,
-            color=MaterialTheme.colorScheme.surface
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.medium,
+            color = MaterialTheme.colorScheme.surface
         ) {
+            Box(Modifier.padding(14.dp)) {
+                SummaryRow("Store estimate", shopping.optLong("estimated_cents"), strong = true)
+            }
+        }
+        Button(
+            onClick = if (arriving) onStart else onContinue,
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            shape = MaterialTheme.shapes.medium
+        ) {
+            Text(if (arriving) "I'm at pickup" else "Shopping checklist", fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun ChecklistPage(
+    shopping: JSONObject,
+    busy: Boolean,
+    onAction: (String, JSONObject) -> Unit,
+    onPay: () -> Unit,
+    onCall: () -> Unit
+) {
+    val call by CallEngine.view.collectAsState()
+    val items = shopping.optJSONArray("items")
+    val count = items?.length() ?: 0
+    val unresolved = (0 until count).count { index ->
+        items?.optJSONObject(index)?.optString("status") !in listOf("found", "replacement_approved", "removed", "purchased")
+    }
+    Column(Modifier.fillMaxSize()) {
+        if (call.active || call.starting) CallBar(call.name, call.status, call.seconds)
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (count == 1) "1 item" else "$count items", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                OutlinedButton(onClick = onCall, modifier = Modifier.heightIn(min = 48.dp), shape = MaterialTheme.shapes.medium) {
+                    Icon(Icons.Filled.Phone, contentDescription = "Call customer", modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Call")
+                }
+            }
+            for (index in 0 until count) {
+                items?.optJSONObject(index)?.let { ShoppingItemCard(it, busy, onAction) }
+            }
+        }
+        Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 4.dp) {
             Button(
-                onClick=onReview,
-                enabled=!busy&&unresolved==0,
-                modifier=Modifier.fillMaxWidth().padding(8.dp).height(52.dp),
-                shape=RoundedCornerShape(14.dp)
-            ) {Text(if(unresolved==0)"Review & Pay" else "Resolve $unresolved item${if(unresolved==1)"" else "s"}",fontWeight=FontWeight.Bold)}
+                onClick = onPay,
+                enabled = !busy && unresolved == 0,
+                modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp).heightIn(min = 52.dp),
+                shape = MaterialTheme.shapes.medium
+            ) {
+                Text(
+                    if (unresolved == 0) "Pay" else "Resolve $unresolved " + if (unresolved == 1) "item" else "items",
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
     }
 }
@@ -195,12 +353,12 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
     val original=item.optJSONObject("original")?:JSONObject();val id=item.optLong("order_item_id");val status=item.optString("status");val quantity=original.optInt("quantity",1).coerceAtLeast(1)
     val savedCents=item.optLong("actual_cents").takeIf{it>0}?:item.optLong("original_cents")
     var replacement by remember(id){mutableStateOf("")};var replacementTotal by remember(id){mutableStateOf("")}
-    var itemTotal by remember(id,savedCents){mutableStateOf(String.format("%.2f",savedCents/100.0))}
+    var itemTotal by remember(id,savedCents){mutableStateOf(String.format(java.util.Locale.US, "%.2f", savedCents / 100.0))}
     val validTotal=itemTotal.toDoubleOrNull()?.takeIf{it>0}
     ElevatedCard { Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
-        Row(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically){original.optString("image_url").takeIf{it.isNotBlank()&&it!="null"}?.let{RiderRemoteImage(it,Modifier.size(68.dp))};Column(Modifier.weight(1f)){Text(original.optString("item_name"),fontWeight=FontWeight.Bold);Text("$quantity pc · estimate ${peso(item.optLong("original_cents"))}");Text(statusLabel(status),color=statusColor(status))}}
+        Row(horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically){original.optString("image_url").takeIf{it.isNotBlank()&&it!="null"}?.let{RiderRemoteImage(it,Modifier.size(68.dp))};Column(Modifier.weight(1f)){Text(original.optString("item_name"),fontWeight=FontWeight.Bold);Text("$quantity pc · est. ${peso(item.optLong("original_cents"))}");if(status !in listOf("found","pending"))Text(statusLabel(status),color=statusColor(status))}}
         if(status !in listOf("purchased","replacement_pending")) {
-            OutlinedTextField(itemTotal,{itemTotal=it.filter{ch->ch.isDigit()||ch=='.'}},label={Text("Actual item total (₱)")},supportingText={Text("Correct this if the shelf or cashier price changed.")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),singleLine=true,modifier=Modifier.fillMaxWidth())
+            OutlinedTextField(itemTotal,{itemTotal=it.filter{ch->ch.isDigit()||ch=='.'}},label={Text("Item total (₱)")},enabled=!busy,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),singleLine=true,modifier=Modifier.fillMaxWidth())
             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                 Button(onClick={onAction("found",JSONObject().put("item_id",id).put("name",original.optString("item_name")).put("quantity",quantity).put("actual_total",itemTotal))},enabled=!busy&&validTotal!=null,modifier=Modifier.weight(1f).heightIn(min = 52.dp)){Text(if(status=="found")"✓ Available" else "Available")}
                 OutlinedButton(onClick={onAction("unavailable",JSONObject().put("item_id",id))},enabled=!busy,modifier=Modifier.weight(1f).heightIn(min = 52.dp)){Text(if(status in listOf("unavailable","removed"))"✓ Unavailable" else "Unavailable")}
@@ -209,15 +367,6 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
         }
         if(status in listOf("unavailable","replacement_rejected")){OutlinedTextField(replacement,{replacement=it},label={Text("Agreed replacement")},modifier=Modifier.fillMaxWidth());OutlinedTextField(replacementTotal,{replacementTotal=it},label={Text("Replacement total (₱)")},modifier=Modifier.fillMaxWidth(),singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal));Button(onClick={onAction("replacement",JSONObject().put("item_id",id).put("name",replacement).put("quantity",quantity).put("actual_total",replacementTotal))},enabled=!busy&&replacement.isNotBlank()&&replacementTotal.toDoubleOrNull()!=null){Text("Send replacement for confirmation")}}
     } }
-}
-
-@Composable private fun ReviewPage(s:JSONObject,busy:Boolean,onContinue:()->Unit) {
-    val pricing=s.optJSONObject("pricing")
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
-        Text("Review the confirmed items before opening Store Payment.")
-        if(pricing!=null)ElevatedCard { Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){SummaryRow("Actual items total",pricing.optLong("actual_cents"));SummaryRow("AYOO markup (${pricing.optInt("markup_basis_points")/100.0}%)",pricing.optLong("markup_cents"));SummaryRow("Delivery fee",pricing.optLong("delivery_cents"));if(pricing.optLong("tip_cents")>0)SummaryRow("Tip",pricing.optLong("tip_cents"));HorizontalDivider();SummaryRow("Customer total",pricing.optLong("customer_total_cents"),true);if(pricing.optLong("prepaid_cents")>0)SummaryRow("Paid online",pricing.optLong("prepaid_cents"));if(pricing.optLong("cod_due_cents")>0)SummaryRow(if(s.optString("payment_method")=="cod")"Cash due at delivery" else "Online adjustment needed",pricing.optLong("cod_due_cents"),true);if(pricing.optLong("refund_to_ayoo_pay_cents")>0)Text("Refund to AYOO Pay: ${peso(pricing.optLong("refund_to_ayoo_pay_cents"))}",color=MaterialTheme.colorScheme.primary);if(pricing.optLong("absorbed_cents")>0)Text("AYOO absorbed ${peso(pricing.optLong("absorbed_cents"))} of the small difference.")} }
-        Button(onClick=onContinue,enabled=!busy,modifier=Modifier.fillMaxWidth().height(52.dp)){Text("Continue to Store Payment")}
-    }
 }
 
 @Composable private fun ProofPage(token:String,orderId:Long,s:JSONObject,device:String,busy:Boolean,onRefresh:()->Unit,onComplete:(Long)->Unit,onUnableToCollect:()->Unit,onCompleteWithCredit:()->Unit) {
@@ -303,8 +452,6 @@ internal fun RiderShoppingDialog(token:String,orderId:Long,onClose:()->Unit) {
 }
 
 @Composable private fun CallBar(name:String,status:String,seconds:Long){Surface(color=MaterialTheme.colorScheme.tertiaryContainer){Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically){Text("Calling ${name.ifBlank{"customer"}}",Modifier.weight(1f),fontWeight=FontWeight.Bold);Text(if(seconds>0)"%02d:%02d".format(seconds/60,seconds%60) else status)}}}
-@Composable private fun StatusPill(text:String){Surface(shape=RoundedCornerShape(10.dp),color=MaterialTheme.colorScheme.primaryContainer){Text(text,Modifier.padding(horizontal=14.dp,vertical=8.dp),color=MaterialTheme.colorScheme.onPrimaryContainer)}}
-@Composable private fun Money(cents:Long){Text(peso(cents),style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)}
 @Composable private fun SummaryRow(label:String,cents:Long,strong:Boolean=false){Row(Modifier.fillMaxWidth()){Text(label,Modifier.weight(1f),fontWeight=if(strong)FontWeight.Bold else FontWeight.Normal);Text(peso(cents),fontWeight=if(strong)FontWeight.Bold else FontWeight.Normal)}}
 @Composable private fun statusColor(status:String)=when(status){"found","replacement_approved","purchased"->MaterialTheme.colorScheme.primary;"removed"->MaterialTheme.colorScheme.error;else->MaterialTheme.colorScheme.tertiary}
 private fun statusLabel(status:String)=when(status){"found"->"Found";"removed"->"Unavailable — Removed";"replacement_approved"->"Unavailable — Replaced";"purchased"->"Purchased";"unavailable"->"Unavailable — waiting for decision";"replacement_pending"->"Replacement waiting for customer";else->"Check item"}
