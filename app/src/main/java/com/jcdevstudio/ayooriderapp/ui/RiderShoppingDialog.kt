@@ -107,7 +107,7 @@ internal fun RiderShoppingDialog(
                             ShopPage.CHECKLIST -> "Shopping Checklist"
                             ShopPage.PAYMENT -> "Store Payment"
                             ShopPage.RESULT -> "Payment Result"
-                            ShopPage.PROOF -> "Purchase Proof"
+                            ShopPage.PROOF -> if (deliveryStage) "Drop-off" else "Pickup proof"
                         },
                         onBack = { back() }
                     )
@@ -149,8 +149,8 @@ internal fun RiderShoppingDialog(
                                     act("report_shortfall") {
                                         val credit=data?.optJSONObject("customer_credit")
                                         error=if(credit?.optString("state") in listOf("offered","approved"))
-                                            "Customer Credit offer sent. Ask the customer to open AYOO Pay and accept the exact amount, then complete with credit."
-                                        else "Shortfall reported to AYOO Finance. No cash or customer debt was fabricated."
+                                            "Ask the customer to approve in AYOO Pay."
+                                        else "Reported to AYOO Support."
                                     }
                                 },
                                 onCompleteWithCredit={
@@ -182,12 +182,11 @@ internal fun RiderShoppingDialog(
         val riderCash=payment.optString("source")=="rider_cash"
         Spacer(Modifier.height(22.dp))
         Text(if(riderCash)"CASH RECORDED" else "PAID",style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold,color=colors.success)
-        Text(if(riderCash)"Receipt review and rider reimbursement pending" else "Store payment confirmed",style=MaterialTheme.typography.titleMedium,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+        if(riderCash)Text("Receipt review pending",style=MaterialTheme.typography.titleMedium,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
         Spacer(Modifier.height(18.dp));ElevatedCard(Modifier.fillMaxWidth()){Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){SummaryRow("Amount paid",payment.optLong("amount_cents"),true);payment.optString("reference_number").takeIf{it.isNotBlank()}?.let{Text("Reference: $it",style=MaterialTheme.typography.bodySmall)}}}
         if(test)Text("TEST only · no real merchant cash or QR payment must be made",Modifier.padding(top=14.dp),color=MaterialTheme.colorScheme.tertiary)
-        if(riderCash)Text("This is not a wallet cashout. AYOO Finance must verify all receipt and delivery evidence before reimbursement.",Modifier.padding(top=8.dp),color=MaterialTheme.colorScheme.onSurfaceVariant,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
         Spacer(Modifier.height(24.dp))
-        Button(onClick=onContinue,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Continue to purchase proof")}
+        Button(onClick=onContinue,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Receipt photo")}
     }
 }
 
@@ -370,81 +369,97 @@ private fun ChecklistPage(
 }
 
 @Composable private fun ProofPage(token:String,orderId:Long,s:JSONObject,device:String,busy:Boolean,onRefresh:()->Unit,onComplete:(Long)->Unit,onUnableToCollect:()->Unit,onCompleteWithCredit:()->Unit) {
-    val proofs=s.optJSONArray("proofs")
-    fun has(kind:String):Boolean {
-        if(proofs!=null)for(i in 0 until proofs.length())
-            if(proofs.getJSONObject(i).optString("kind")==kind)return true
-        return false
-    }
     val deliveryStage=s.optString("state")=="purchase_completed"
+    val photoSaved = s.hasShoppingPhoto(if (deliveryStage) "dropoff_package" else "receipt")
     val pricing=s.optJSONObject("pricing")
     val final=s.optLong("final_total_cents",pricing?.optLong("customer_total_cents")?:0)
     val prepaid=maxOf(0,s.optLong("collected_cents")-s.optLong("refunded_cents"))
     // A verified online payment may have a receipt difference. This is NOT
     // an entirely unpaid COD order: show only the exact remaining balance.
     val customerCollect=maxOf(0,final-prepaid)
-    val paymentMethod=s.optString("payment_method","")
-    val isOriginallyPrepaid=paymentMethod!="cod"
-    val onlineNeedsAdjustment=paymentMethod!="cod" && customerCollect>0
+    val isOriginallyPrepaid=s.optString("payment_method")!="cod"
+    val onlineNeedsAdjustment=isOriginallyPrepaid && customerCollect>0
     val credit=s.optJSONObject("customer_credit")
     val creditState=credit?.optString("state").orEmpty()
     val creditMatches=credit?.optLong("amount_cents")==customerCollect
     val creditApproved=creditState=="approved" && creditMatches
     val creditPending=creditState=="offered" && creditMatches
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f)){
-            SecurePabiliPanel(token,orderId,s,device,SecurePabiliSection.PROOF,onRefresh)
-        }
-        Surface(shadowElevation=8.dp) {
-            Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                if(deliveryStage && customerCollect>0){
-                    Text(if(isOriginallyPrepaid) "Online adjustment needed: ${peso(customerCollect)}" else "Customer Collect: ${peso(customerCollect)}",fontWeight=FontWeight.Bold,
-                        color=MaterialTheme.colorScheme.primary,style=MaterialTheme.typography.titleLarge)
-                    Text(
-                        if(onlineNeedsAdjustment)"Online payment already recorded. Never collect additional cash. Customer must settle the difference via AYOO Pay or eligible approved Customer Credit."
-                        else if(isOriginallyPrepaid)"Online payment already recorded. No additional cash should be collected."
-                        else "Collect the exact amount from the customer.",
-                        color=MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else if(deliveryStage && isOriginallyPrepaid){
-                    Text("Customer payment covered",color=MaterialTheme.colorScheme.primary,fontWeight=FontWeight.SemiBold)
-                }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        SecurePabiliPanel(
+            token, orderId, s, device, SecurePabiliSection.PROOF, onRefresh, preparingTotal = busy
+        )
+        when {
+            !deliveryStage -> {
                 Button(
-                    onClick={onComplete(if(isOriginallyPrepaid) 0 else customerCollect)},
-                    enabled=!busy && !onlineNeedsAdjustment && (if(deliveryStage)has("dropoff_package") else has("receipt")&&has("pickup_items")),
-                    modifier=Modifier.fillMaxWidth().height(52.dp)
-                ){
-                    Text(if(!deliveryStage)"Confirm Goods & Start Delivery"
-                        else if(onlineNeedsAdjustment)"AWAITING ONLINE PAYMENT"
-                        else if(customerCollect>0)"CONFIRM CASH RECEIVED · ${peso(customerCollect)}"
-                        else "Complete Delivery")
-                }
-                if(deliveryStage && customerCollect>0){
-                    Text(if(isOriginallyPrepaid) "No physical cash collection for prepaid orders." else "Never mark cash as received unless the customer actually paid.",
-                        color=MaterialTheme.colorScheme.onSurfaceVariant,
-                        style=MaterialTheme.typography.bodySmall)
-                    if(creditApproved){
-                        Button(
-                            onClick=onCompleteWithCredit,
-                            enabled=!busy && has("dropoff_package"),
-                            modifier=Modifier.fillMaxWidth()
-                        ) { Text("COMPLETE DELIVERY WITH CUSTOMER CREDIT · ${peso(customerCollect)}") }
-                        Text("The customer approved repayment from a future AYOO Pay top-up. Do NOT collect cash or charge the rider.",
-                            color=MaterialTheme.colorScheme.onSurfaceVariant,
-                            style=MaterialTheme.typography.bodySmall)
-                    } else if(creditPending) {
-                        Text("Customer Credit offer sent. Waiting for CUSTOMER approval in AYOO Pay. Tap refresh to check.",
-                            color=MaterialTheme.colorScheme.secondary,fontWeight=FontWeight.SemiBold)
-                    } else {
-                        OutlinedButton(
-                            onClick=onUnableToCollect,
-                            enabled=!busy && has("dropoff_package"),
-                            modifier=Modifier.fillMaxWidth()
-                        ){ Text(if(isOriginallyPrepaid) "Request Customer Credit / AYOO Support" else "Customer cannot pay — request Customer Credit") }
+                    onClick = { onComplete(0) },
+                    enabled = !busy && photoSaved,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    shape = MaterialTheme.shapes.medium
+                ) { Text("Start delivery") }
+            }
+            else -> Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surface,
+                shape = MaterialTheme.shapes.medium
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (customerCollect > 0) {
+                        val collectionLabel = when {
+                            creditApproved -> "Customer Credit approved"
+                            onlineNeedsAdjustment -> "Due via AYOO Pay"
+                            else -> "Cash to collect"
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(collectionLabel, style = MaterialTheme.typography.titleMedium)
+                            Text(peso(customerCollect), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        }
+                    } else if (isOriginallyPrepaid) {
+                        Text("Paid online", style = MaterialTheme.typography.titleMedium)
                     }
-                    Text("Reporting does not create a negative wallet balance or mark delivery fully paid. AYOO Finance must resolve the amount.",
-                        style=MaterialTheme.typography.bodySmall,
-                        color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (creditApproved && customerCollect > 0) {
+                        Button(
+                            onClick = onCompleteWithCredit,
+                            enabled = !busy && photoSaved,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                            shape = MaterialTheme.shapes.medium
+                        ) { Text("Complete with credit") }
+                        if (!isOriginallyPrepaid) {
+                            OutlinedButton(
+                                onClick = { onComplete(customerCollect) },
+                                enabled = !busy && photoSaved,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                shape = MaterialTheme.shapes.medium
+                            ) { Text("Confirm cash received") }
+                        }
+                    } else {
+                        Button(
+                            onClick = { onComplete(if (isOriginallyPrepaid) 0 else customerCollect) },
+                            enabled = !busy && photoSaved && !onlineNeedsAdjustment,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                            shape = MaterialTheme.shapes.medium
+                        ) {
+                            Text(when {
+                                onlineNeedsAdjustment -> "Waiting for payment"
+                                customerCollect > 0 -> "Confirm cash received"
+                                else -> "Complete delivery"
+                            })
+                        }
+                        if (customerCollect > 0) {
+                            if (creditPending) {
+                                Text("Waiting for Customer Credit approval", style = MaterialTheme.typography.bodyMedium)
+                            } else {
+                                OutlinedButton(
+                                    onClick = onUnableToCollect,
+                                    enabled = !busy && photoSaved,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                    shape = MaterialTheme.shapes.medium
+                                ) { Text(if (isOriginallyPrepaid) "Request Customer Credit" else "Customer can’t pay") }
+                            }
+                        }
+                    }
                 }
             }
         }

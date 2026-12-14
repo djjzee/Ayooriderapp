@@ -12,12 +12,15 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -28,6 +31,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
@@ -44,6 +48,7 @@ import com.google.mlkit.vision.common.InputImage
 import com.jcdevstudio.ayooriderapp.R
 import com.jcdevstudio.ayooriderapp.core.network.RiderApiClient
 import com.jcdevstudio.ayooriderapp.core.network.RiderApiException
+import com.jcdevstudio.ayooriderapp.ui.theme.AyooTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -55,6 +60,14 @@ internal fun securePabiliDevice(context:Context):String {
 }
 
 internal enum class SecurePabiliSection { PAYMENT, PROOF }
+
+internal fun JSONObject.hasShoppingPhoto(kind: String): Boolean {
+    val proofs = optJSONArray("proofs") ?: return false
+    return (0 until proofs.length()).any { index ->
+        val photo = proofs.optJSONObject(index) ?: return@any false
+        photo.optString("kind") == kind && photo.optString("state") in listOf("uploaded", "reviewed")
+    }
+}
 
 @Composable
 internal fun SecurePabiliPanel(
@@ -84,6 +97,7 @@ internal fun SecurePabiliPanel(
     }
     var proof by remember {mutableStateOf<JSONObject?>(null)}
     var captureFile by remember {mutableStateOf<java.io.File?>(null)}
+    var readingPhoto by remember { mutableStateOf(false) }
     fun send(action:String,body:JSONObject=JSONObject(),done:(JSONObject)->Unit={}) {
         if(busy)return;busy=true;scope.launch {
             runCatching {RiderApiClient.securePurchase(token,orderId,body.put("action",action).put("device_hash",device))}
@@ -99,27 +113,56 @@ internal fun SecurePabiliPanel(
     val capture=rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) {saved ->
         val challenge=proof;val file=captureFile;proof=null;captureFile=null
         if(saved&&challenge!=null&&file!=null)scope.launch {
+            readingPhoto = true
             runCatching {kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){try{require(file.length() in 1..6000000){"Photo exceeds 6 MB. Capture a smaller photo or request review."};android.util.Base64.encodeToString(file.readBytes(),android.util.Base64.NO_WRAP)}finally{file.delete()}}}
                 .onSuccess {send("proof_upload",JSONObject().put("kind",challenge.getString("kind")).put("challenge",challenge.getString("challenge")).put("source","camera").put("image_base64",it))}
                 .onFailure {message=it.message?:"Unable to read camera photo."}
-        }else {file?.delete();message="Photo cancelled. No evidence was submitted."}
+            readingPhoto = false
+        }else {file?.delete();message=""}
     }
     var cameraGranted by remember {mutableStateOf(ContextCompat.checkSelfPermission(context,Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED)}
     var startScanAfterPermission by remember {mutableStateOf(false)}
     var requestedScanTotal by remember {mutableStateOf("")}
     var scanPayCents by remember(orderId) {mutableStateOf<Long?>(null)}
+    val deliveryStage = shopping.optString("state") == "purchase_completed"
+    val proofKind = if (deliveryStage) "dropoff_package" else "receipt"
+    fun startPhoto() {
+        send("proof_challenge", JSONObject().put("kind", proofKind)) { challenge ->
+            runCatching {
+                val dir = java.io.File(context.cacheDir, "model2_capture").apply { mkdirs() }
+                val file = java.io.File.createTempFile("proof-", ".jpg", dir)
+                proof = challenge
+                captureFile = file
+                capture.launch(androidx.core.content.FileProvider.getUriForFile(
+                    context, context.packageName + ".fileprovider", file
+                ))
+            }.onFailure {
+                captureFile?.delete()
+                captureFile = null
+                proof = null
+                message = "Couldn’t open the camera. Try again."
+            }
+        }
+    }
     val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->
         cameraGranted=granted
         if(granted&&startScanAfterPermission){
             startScanAfterPermission=false
             prepareScan(requestedScanTotal)
+        }else if(granted && section==SecurePabiliSection.PROOF){
+            startPhoto()
         }else if(!granted){
             startScanAfterPermission=false
             scanPayCents=null
-            message="Camera permission denied. Enable Camera in app settings, then try again."
+            message="Allow camera access in Settings."
         }
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+    val panelModifier = if (section == SecurePabiliSection.PAYMENT) {
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)
+    } else {
+        Modifier.fillMaxWidth()
+    }
+    Column(panelModifier,verticalArrangement=Arrangement.spacedBy(10.dp)) {
     val payment=shopping.optJSONObject("payment")
     if(section==SecurePabiliSection.PAYMENT) {
         val pricing=shopping.optJSONObject("pricing")
@@ -355,27 +398,59 @@ internal fun SecurePabiliPanel(
             }
         }
     } else if(section==SecurePabiliSection.PROOF&&payment?.optString("status") in listOf("succeeded","cash_declared")){
-        Text("Purchase Proof",style=MaterialTheme.typography.titleLarge)
-        Text(if(shopping.optString("state")=="purchase_completed")"Take the drop-off photo, then complete delivery." else if(payment?.optString("status")=="cash_declared")"Personal advance declared · take the official receipt and packed-items photos. Keep payment evidence for Finance review." else "Capture the receipt and packed goods, then start delivery.")
-        if(!cameraGranted)Button(onClick={permission.launch(Manifest.permission.CAMERA)},modifier=Modifier.fillMaxWidth()){Text("Allow Camera")}
-        if(cameraGranted){
-        val deliveryStage=shopping.optString("state")=="purchase_completed"
-        val requiredProofs=if(deliveryStage)listOf("dropoff_package" to "Photograph package at drop-off") else listOf("receipt" to "Photograph receipt","pickup_items" to "Photograph packed items")
-        requiredProofs.forEach {(kind,label)->
-            val proofs=shopping.optJSONArray("proofs");var saved=false;if(proofs!=null)for(i in 0 until proofs.length())if(proofs.getJSONObject(i).optString("kind")==kind)saved=true
-            OutlinedButton(enabled=!busy,onClick={send("proof_challenge",JSONObject().put("kind",kind)){proof=it
-                val dir=java.io.File(context.cacheDir,"model2_capture").apply {mkdirs()}
-                val file=java.io.File.createTempFile("proof-",".jpg",dir);captureFile=file
-                capture.launch(androidx.core.content.FileProvider.getUriForFile(context,context.packageName+".fileprovider",file))
-            }},modifier=Modifier.fillMaxWidth()){Text(if(saved)"✓ $label" else label)}
-        }
-        Text("Photograph items and packages only. Avoid faces, IDs and private interiors. Photos are privately stored for review.")
-        }
+        ShoppingPhotoCard(
+            label = if (deliveryStage) "Drop-off photo" else "Receipt photo",
+            saved = shopping.hasShoppingPhoto(proofKind),
+            enabled = !busy && !preparingTotal && !readingPhoto && captureFile == null,
+            onClick = {
+                message = ""
+                if (!cameraGranted) {
+                    permission.launch(Manifest.permission.CAMERA)
+                } else {
+                    startPhoto()
+                }
+            }
+        )
     } else if(section==SecurePabiliSection.PROOF) {
-        Text("Confirmed store payment is required before taking purchase photos.")
+        Text("Confirm store payment first.")
     }
-    if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+    if(busy || readingPhoto)LinearProgressIndicator(Modifier.fillMaxWidth())
     if(message.isNotBlank())Text(message)
+    }
+}
+
+@Composable
+private fun ShoppingPhotoCard(label: String, saved: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val theme = MaterialTheme.colorScheme
+    val colors = AyooTheme.colors
+    OutlinedCard(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .clickable(enabled = enabled, role = Role.Button, onClickLabel = if (saved) "Retake photo" else "Take photo", onClick = onClick)
+                .padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                if (saved) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Check, contentDescription = null, tint = colors.success, modifier = Modifier.size(16.dp))
+                        Text("Photo saved", color = colors.success, style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+            Surface(
+                modifier = Modifier.size(56.dp),
+                shape = CircleShape,
+                color = if (enabled) theme.secondaryContainer else colors.disabledBackground,
+                contentColor = if (enabled) theme.onSecondaryContainer else colors.disabledForeground
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_ayoo_camera), contentDescription = null, modifier = Modifier.size(28.dp))
+                }
+            }
+        }
     }
 }
 
