@@ -131,6 +131,11 @@ data class RiderDemandPoint(
 )
 
 object RiderApiClient {
+    internal suspend fun express(token: String, action: String, body: JSONObject? = null): JSONObject =
+        withContext(Dispatchers.IO) {
+            request(if (body == null) "GET" else "POST", "express/index.php?action=$action", body, token).getJSONObject("data")
+        }
+
     val expiredSessionToken = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     suspend fun checkSession(token: String) = withContext(Dispatchers.IO) { request("GET", "rider/auth/session.php", token=token); Unit }
     suspend fun loadSharedTrip(token: String): JSONObject? = withContext(Dispatchers.IO) {

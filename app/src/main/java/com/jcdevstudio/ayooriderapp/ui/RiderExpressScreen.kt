@@ -1,0 +1,305 @@
+package com.jcdevstudio.ayooriderapp.ui
+
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.jcdevstudio.ayooriderapp.core.network.RiderApiClient
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
+
+private fun JSONArray?.expressObjects(): List<JSONObject> =
+    if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
+
+private fun riderExpressMoney(cents: Int): String = "₱" + String.format(Locale.US,"%,.2f",cents / 100.0)
+
+private fun riderExpressSchedule(row: JSONObject): String? {
+    if (row.isNull("scheduled_at")) return null
+    val utc = SimpleDateFormat("yyyy-MM-dd HH:mm:ss",Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+    val local = SimpleDateFormat("MMM d · h:mm a",Locale.US).apply { timeZone = TimeZone.getTimeZone("Asia/Manila") }
+    return utc.parse(row.getString("scheduled_at"))?.let(local::format)
+}
+
+@Composable
+internal fun RiderExpressSettings(token: String) {
+    val scope = rememberCoroutineScope()
+    var data by remember(token) { mutableStateOf<JSONObject?>(null) }
+    var error by remember(token) { mutableStateOf<String?>(null) }
+    var editing by remember(token) { mutableStateOf(false) }
+    var busy by remember(token) { mutableStateOf(false) }
+    var revision by remember(token) { mutableIntStateOf(0) }
+    LaunchedEffect(token,revision) {
+        try {
+            data = RiderApiClient.express(token,"profile")
+            error = null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = e.message
+        } finally {
+            busy = false
+        }
+    }
+    val profile = data?.optJSONObject("profile")
+    val vehicles = data?.optJSONArray("vehicles").expressObjects()
+    fun save(action: String, body: JSONObject) {
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                RiderApiClient.express(token,action,body)
+                editing = false
+                revision++
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = e.message ?: "Could not update Express."
+                busy = false
+            }
+        }
+    }
+    OutlinedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("AYOO Express", style = MaterialTheme.typography.titleMedium)
+            val approved = profile?.optString("review_status") == "approved"
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Accept AYOO Express", Modifier.weight(1f))
+                Switch(checked = profile?.optInt("opted_in") == 1, enabled = approved && !busy,
+                    onCheckedChange = { save("opt_in",JSONObject().put("enabled",it)) })
+            }
+            if (profile != null) {
+                val label = vehicles.firstOrNull { it.optString("code") == profile.optString("vehicle_code") }?.optString("label").orEmpty()
+                Text("$label · ${profile.optString("plate")}")
+                Text(when (profile.optString("review_status")) {
+                    "approved" -> "Vehicle approved"
+                    "rejected" -> "Vehicle not approved"
+                    else -> "Waiting for vehicle approval"
+                }, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (data != null) {
+                OutlinedButton(enabled = !busy, onClick = { editing = true }) {
+                    Text(if (profile == null) "Register vehicle" else "Edit vehicle")
+                }
+            }
+            error?.let {
+                Text(it, color = MaterialTheme.colorScheme.error)
+                TextButton(enabled = !busy, onClick = { revision++ }) { Text("Refresh") }
+            }
+        }
+    }
+    if (editing) {
+        var selected by remember { mutableStateOf(profile?.optString("vehicle_code").orEmpty()) }
+        var plate by remember { mutableStateOf(profile?.optString("plate").orEmpty()) }
+        var bag by remember { mutableStateOf(profile?.optInt("thermal_bag") == 1) }
+        AlertDialog(
+            onDismissRequest = { if (!busy) editing = false },
+            title = { Text("Express vehicle") },
+            text = {
+                Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
+                    vehicles.forEach { vehicle ->
+                        val code = vehicle.getString("code")
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .selectable(selected == code, enabled = !busy, role = Role.RadioButton) { selected = code },
+                            verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected == code, onClick = null)
+                            Text("${vehicle.getString("label")} · ${vehicle.getInt("capacity_kg")} kg", Modifier.padding(start = 10.dp))
+                        }
+                    }
+                    OutlinedTextField(plate,{ plate = it },label = { Text("Vehicle plate") },singleLine = true,enabled = !busy)
+                    if (selected == "motorcycle") Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(bag, { bag = it }, enabled = !busy)
+                        Text("I have a thermal bag")
+                    }
+                    error?.let { Text(it,color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                Button(enabled = !busy && selected.isNotBlank() && plate.isNotBlank(), onClick = {
+                    save("register",JSONObject().put("vehicle",selected).put("plate",plate).put("thermal_bag",bag))
+                }) { Text(if (busy) "Saving…" else "Submit for review") }
+            },
+            dismissButton = { TextButton(enabled = !busy,onClick = { editing = false }) { Text("Back") } }
+        )
+    }
+}
+
+@Composable
+internal fun RiderExpressShortcut(token: String, showActive: Boolean, onOpen: () -> Unit) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var visible by remember(token,showActive) { mutableStateOf(false) }
+    LaunchedEffect(token,showActive,lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                try {
+                    visible = if (showActive) RiderApiClient.express(token,"jobs").optJSONObject("active") != null
+                    else RiderApiClient.express(token,"profile").optJSONObject("profile")?.optInt("opted_in") == 1
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Keep the most recent shortcut state during a brief connection loss.
+                }
+                delay(15000)
+            }
+        }
+    }
+    if (visible) {
+        FilledTonalButton(onClick = onOpen, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).heightIn(min = 48.dp)) {
+            Text(if (showActive) "Active Express delivery" else "AYOO Express jobs")
+        }
+    }
+}
+
+@Composable
+internal fun RiderExpressJobs(
+    token: String,
+    showActive: Boolean,
+    onBack: () -> Unit,
+    onAccepted: () -> Unit,
+    onNavigate: (Double,Double,String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val context = LocalContext.current
+    var data by remember(token) { mutableStateOf<JSONObject?>(null) }
+    var error by remember(token) { mutableStateOf<String?>(null) }
+    var loadError by remember(token) { mutableStateOf<String?>(null) }
+    var confirm by remember(token) { mutableStateOf<JSONObject?>(null) }
+    var busy by remember(token) { mutableStateOf(false) }
+    var reload by remember(token) { mutableIntStateOf(0) }
+    LaunchedEffect(token,lifecycle,reload) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                try {
+                    data = RiderApiClient.express(token,"jobs")
+                    loadError = null
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    loadError = e.message
+                }
+                delay(8000)
+            }
+        }
+    }
+    fun submit(action: String, body: JSONObject) {
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                RiderApiClient.express(token,action,body)
+                reload++
+                if (action == "accept") onAccepted()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = e.message
+                reload++
+            } finally {
+                busy = false
+            }
+        }
+    }
+    val active = data?.optJSONObject("active")
+    val booking = active?.takeIf { showActive }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        TextButton(onClick = onBack) { Text("‹ Back") }
+        Text(if (showActive) "Express delivery" else "AYOO Express jobs",style = MaterialTheme.typography.headlineSmall)
+        (error ?: loadError)?.let { Text(it,color = MaterialTheme.colorScheme.error) }
+        if (data == null && loadError == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (showActive && booking == null && data != null) Text("No active Express delivery.")
+        if (!showActive && data != null) {
+            val jobs = data?.optJSONArray("jobs").expressObjects()
+            if (jobs.isEmpty()) Text("No matching Express jobs nearby.")
+            jobs.forEach { row ->
+                OutlinedCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp),verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Text("EX-${row.optLong("id")} · ${row.optString("vehicle_label")}",style = MaterialTheme.typography.titleMedium)
+                        Text("${row.optDouble("pickup_km")} km to pickup · ${row.optInt("distance_m") / 1000.0} km delivery")
+                        val info = row.getJSONObject("details")
+                        Text("${info.optInt("weight_grams") / 1000.0} kg · ${info.optInt("stop_count")} extra stops")
+                        Text("Delivery fee and tip · ${riderExpressMoney(row.optInt("fee_cents") + row.optInt("tip_cents"))}")
+                        riderExpressSchedule(row)?.let { Text("Pickup $it") }
+                        if (row.optInt("cod_cents") > 0) Text("Parcel COD · ${riderExpressMoney(row.optInt("cod_cents"))}")
+                        Button(enabled = !busy,onClick = { submit("accept",JSONObject().put("id",row.getLong("id"))) }) { Text("Accept delivery") }
+                    }
+                }
+            }
+        }
+        if (booking != null) {
+            val details = booking.getJSONObject("details")
+            val points = details.optJSONArray("stops").expressObjects()
+            val step = booking.optInt("next_stop")
+            val last = points.lastIndex
+            val point = points.getOrNull(step)
+            val label = when (step) { 0 -> "Pickup"; last -> "Drop-off"; else -> "Stop $step" }
+            val collectsFee = if (booking.optString("payer") == "pickup") step == 0 else step == last
+            val fee = if (collectsFee) booking.optInt("fee_cents") + booking.optInt("tip_cents") else 0
+            val cod = if (step == last) booking.optInt("cod_cents") else 0
+            Text("EX-${booking.optLong("id")} · $label",style = MaterialTheme.typography.titleLarge)
+            Text(details.optString("parcel"))
+            if (step == 0) riderExpressSchedule(booking)?.let { Text("Pickup $it") }
+            details.optString("notes").takeIf { it.isNotBlank() }?.let { Text(it) }
+            val extras = details.optJSONArray("options")
+            if (extras != null) for (index in 0 until extras.length()) {
+                val text = when (extras.optString(index)) {
+                    "verify_driver" -> "Show your Rider app profile at pickup"
+                    "thermal_bag" -> "Thermal bag preferred"
+                    "fragile" -> "Fragile parcel"
+                    "loading_help" -> "Loading help requested"
+                    else -> ""
+                }
+                if (text.isNotBlank()) Text(text,color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (details.optInt("wait_minutes") > 0) Text("Extra waiting · ${details.optInt("wait_minutes")} min")
+            if (point != null) {
+                OutlinedCard(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(point.optString("address"),style = MaterialTheme.typography.titleMedium)
+                        Text(point.optString("name"))
+                        val phone = point.optString("phone")
+                        OutlinedButton(onClick = { onNavigate(point.getDouble("latitude"),point.getDouble("longitude"),label) }) { Text("Navigate") }
+                        if (phone.isNotBlank()) TextButton(onClick = {
+                            try {
+                                context.startActivity(Intent(Intent.ACTION_DIAL,Uri.fromParts("tel",phone,null)))
+                            } catch (_: android.content.ActivityNotFoundException) {
+                                error = "Dialer is unavailable. $phone"
+                            }
+                        }) { Text("Call contact") }
+                    }
+                }
+                if (fee > 0) Text("Collect delivery fee and tip · ${riderExpressMoney(fee)}")
+                if (cod > 0) Text("Collect parcel COD · ${riderExpressMoney(cod)}")
+                val actionLabel = when (step) { 0 -> "Confirm pickup"; last -> "Complete delivery"; else -> "Complete stop" }
+                val payload = JSONObject().put("id",booking.getLong("id")).put("stop",step)
+                Button(enabled = !busy,onClick = {
+                    if (fee + cod > 0) confirm = payload.put("cash_cents",fee+cod)
+                    else submit("stop",payload)
+                },modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(actionLabel) }
+            }
+        }
+    }
+    confirm?.let { payload ->
+        AlertDialog(onDismissRequest = { confirm = null },title = { Text("Confirm cash received") },
+            text = { Text("Did you receive ${riderExpressMoney(payload.getInt("cash_cents"))}?") },
+            confirmButton = { Button(onClick = { confirm = null; submit("stop",payload.put("cash_received",true)) }) { Text("Cash received") } },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Back") } })
+    }
+}

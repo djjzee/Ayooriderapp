@@ -1034,6 +1034,8 @@ private fun RiderMain(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var tab by remember { mutableStateOf(RiderTab.HOME) }
+    var expressJobs by remember(tab) { mutableStateOf(false) }
+    BackHandler(expressJobs) { expressJobs = false }
     var refreshTick by remember { mutableStateOf(0) }
     var navProfilePhoto by remember { mutableStateOf<String?>(null) }
     val riderPreferences = remember { context.getSharedPreferences("ayoo_rider_preferences", Context.MODE_PRIVATE) }
@@ -1196,17 +1198,35 @@ private fun RiderMain(
                     darkMode = darkMode,
                     autoAcceptEnabled = autoAcceptEnabled
                 )
-                RiderTab.AVAILABLE -> AvailableOrdersScreen(session, refreshTick, locationSync) {
-                    refreshTick++
-                    tab = RiderTab.HOME
+                RiderTab.AVAILABLE, RiderTab.ACTIVE -> {
+                    val showActive = tab == RiderTab.ACTIVE
+                    val token = session.token
+                    if (expressJobs && token != null) {
+                        RiderExpressJobs(token, showActive, onBack = { expressJobs = false },
+                            onAccepted = { refreshTick++; tab = RiderTab.ACTIVE; expressJobs = true },
+                            onNavigate = { lat, lng, label -> openMapPoint(context, lat, lng, label) })
+                    } else {
+                        Column(Modifier.fillMaxSize()) {
+                            if (token != null) RiderExpressShortcut(token, showActive) { expressJobs = true }
+                            Box(Modifier.weight(1f)) {
+                                if (showActive) {
+                                    ActiveDeliveryScreen(
+                                        session = session,
+                                        refreshTick = refreshTick,
+                                        openChatOrderId = chatTargetOrderId,
+                                        onChatOpened = { chatTargetOrderId = null },
+                                        onChanged = { refreshTick++ }
+                                    )
+                                } else {
+                                    AvailableOrdersScreen(session, refreshTick, locationSync) {
+                                        refreshTick++
+                                        tab = RiderTab.HOME
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
-                RiderTab.ACTIVE -> ActiveDeliveryScreen(
-                    session = session,
-                    refreshTick = refreshTick,
-                    openChatOrderId = chatTargetOrderId,
-                    onChatOpened = { chatTargetOrderId = null },
-                    onChanged = { refreshTick++ }
-                )
                 RiderTab.EARNINGS -> EarningsScreen(session, refreshTick)
                 RiderTab.ACCOUNT -> RiderAccountScreen(
                     session = session,
@@ -2739,6 +2759,7 @@ private fun RiderAccountScreen(
     BackHandler(showSettings) { showSettings = false }
     if (showSettings) {
         RiderSettingsScreen(
+            expressToken = session.token,
             themeMode = themeMode,
             onThemeModeChanged = onThemeModeChanged,
             autoAcceptEnabled = autoAcceptEnabled,
@@ -2827,6 +2848,7 @@ private fun RiderAccountScreen(
 
 @Composable
 private fun RiderSettingsScreen(
+    expressToken: String?,
     themeMode: AyooThemeMode,
     onThemeModeChanged: (AyooThemeMode) -> Unit,
     autoAcceptEnabled: Boolean,
@@ -2889,6 +2911,7 @@ private fun RiderSettingsScreen(
                 }
             }
         }
+        if (expressToken != null) item { RiderExpressSettings(expressToken) }
         item {
             Text("Default map", fontWeight = FontWeight.Bold, fontSize = 18.sp)
             Text("Choose the app for pickup and delivery navigation.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
