@@ -38,6 +38,103 @@ private fun riderExpressSchedule(row: JSONObject): String? {
     return utc.parse(row.getString("scheduled_at"))?.let(local::format)
 }
 
+private fun partnerVehicleLabel(code: String): String = when (code.lowercase(Locale.ROOT)) {
+    "bicycle" -> "Bicycle"
+    "motorcycle" -> "Motorcycle"
+    "sedan" -> "Sedan"
+    "crossover" -> "Crossover SUV"
+    "minivan" -> "SUV / Minivan"
+    "pickup" -> "Pickup"
+    "cargo_van" -> "L300 / Cargo Van"
+    "long_van" -> "FB-type Long Van"
+    else -> code.replace('_', ' ').ifBlank { "Vehicle" }
+}
+
+private fun JSONObject.vehicleText(key: String): String =
+    if (isNull(key)) "" else optString(key).trim()
+
+@Composable
+private fun RiderMyVehicles(token: String) {
+    var data by remember(token) { mutableStateOf<JSONObject?>(null) }
+    var loading by remember(token) { mutableStateOf(true) }
+    var failed by remember(token) { mutableStateOf(false) }
+    var refresh by remember(token) { mutableIntStateOf(0) }
+
+    LaunchedEffect(token, refresh) {
+        loading = true
+        failed = false
+        try {
+            data = RiderApiClient.partnerVehicles(token)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            data = null
+            failed = true
+        } finally {
+            loading = false
+        }
+    }
+
+    OutlinedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("My Vehicles", style = MaterialTheme.typography.titleLarge)
+            Text("Your registered vehicles under one AYOO account.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val current = data?.optJSONObject("current_vehicle")
+            if (current != null) {
+                Text("Current registered vehicle", style = MaterialTheme.typography.labelLarge)
+                Text(partnerVehicleLabel(current.vehicleText("vehicle_code")),
+                    style = MaterialTheme.typography.titleMedium)
+                current.vehicleText("plate").takeIf { it.isNotBlank() }?.let {
+                    Text("Plate: $it", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            if (loading) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text("Loading your vehicles…", style = MaterialTheme.typography.bodyMedium)
+            } else if (failed) {
+                Text("Vehicle inventory is temporarily unavailable.",
+                    color = MaterialTheme.colorScheme.error)
+            } else if (data != null) {
+                val rows = data?.optJSONArray("vehicles").expressObjects()
+                if (rows.isEmpty()) {
+                    Text("No vehicle records are available yet. Your existing registration is unchanged.")
+                } else {
+                    rows.forEach { vehicle ->
+                        HorizontalDivider()
+                        Text(partnerVehicleLabel(vehicle.vehicleText("vehicle_code")),
+                            style = MaterialTheme.typography.titleMedium)
+                        val description = listOf(vehicle.vehicleText("brand"), vehicle.vehicleText("model"),
+                            vehicle.vehicleText("model_year")).filter { it.isNotBlank() }.joinToString(" ")
+                        if (description.isNotBlank()) Text(description)
+                        vehicle.vehicleText("plate").takeIf { it.isNotBlank() }?.let {
+                            Text("Plate: $it", style = MaterialTheme.typography.bodyMedium)
+                        }
+                        val primary = vehicle.optBoolean("is_legacy_primary")
+                        val status = when (vehicle.vehicleText("review_status")) {
+                            "approved" -> "Approved"
+                            "pending" -> "Pending approval"
+                            "changes_requested" -> "Changes requested"
+                            "rejected" -> "Not approved"
+                            else -> "Review status unavailable"
+                        }
+                        Text(if (primary) "Original registration: $status (imported record)" else status,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            }
+            TextButton(onClick = { refresh++ }, enabled = !loading) {
+                Text(if (failed) "Try again" else "Refresh vehicles")
+            }
+            Text("Additional vehicle registration and switching are not available yet.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
 @Composable
 internal fun RiderExpressSettings(token: String) {
     val scope = rememberCoroutineScope()
@@ -76,6 +173,8 @@ internal fun RiderExpressSettings(token: String) {
             }
         }
     }
+    RiderMyVehicles(token)
+    Spacer(Modifier.height(12.dp))
     OutlinedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("AYOO Express", style = MaterialTheme.typography.titleMedium)
