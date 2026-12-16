@@ -266,7 +266,6 @@ internal fun RiderExpressSettings(token: String) {
     val scope = rememberCoroutineScope()
     var data by remember(token) { mutableStateOf<JSONObject?>(null) }
     var error by remember(token) { mutableStateOf<String?>(null) }
-    var editing by remember(token) { mutableStateOf(false) }
     var busy by remember(token) { mutableStateOf(false) }
     var revision by remember(token) { mutableIntStateOf(0) }
     LaunchedEffect(token,revision) {
@@ -289,7 +288,6 @@ internal fun RiderExpressSettings(token: String) {
         scope.launch {
             try {
                 RiderApiClient.express(token,action,body)
-                editing = false
                 revision++
             } catch (e: CancellationException) {
                 throw e
@@ -319,50 +317,14 @@ internal fun RiderExpressSettings(token: String) {
                     else -> "Waiting for vehicle approval"
                 }, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (data != null) {
-                OutlinedButton(enabled = !busy, onClick = { editing = true }) {
-                    Text(if (profile == null) "Register vehicle" else "Edit vehicle")
-                }
-            }
+            Text("Register additional vehicles in My Vehicles. Vehicle documents are required.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             error?.let {
                 Text(it, color = MaterialTheme.colorScheme.error)
                 TextButton(enabled = !busy, onClick = { revision++ }) { Text("Refresh") }
             }
         }
-    }
-    if (editing) {
-        var selected by remember { mutableStateOf(profile?.optString("vehicle_code").orEmpty()) }
-        var plate by remember { mutableStateOf(profile?.optString("plate").orEmpty()) }
-        var bag by remember { mutableStateOf(profile?.optInt("thermal_bag") == 1) }
-        AlertDialog(
-            onDismissRequest = { if (!busy) editing = false },
-            title = { Text("Express vehicle") },
-            text = {
-                Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
-                    vehicles.forEach { vehicle ->
-                        val code = vehicle.getString("code")
-                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            .selectable(selected == code, enabled = !busy, role = Role.RadioButton) { selected = code },
-                            verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(selected == code, onClick = null)
-                            Text("${vehicle.getString("label")} · ${vehicle.getInt("capacity_kg")} kg", Modifier.padding(start = 10.dp))
-                        }
-                    }
-                    OutlinedTextField(plate,{ plate = it },label = { Text("Vehicle plate") },singleLine = true,enabled = !busy)
-                    if (selected == "motorcycle") Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(bag, { bag = it }, enabled = !busy)
-                        Text("I have a thermal bag")
-                    }
-                    error?.let { Text(it,color = MaterialTheme.colorScheme.error) }
-                }
-            },
-            confirmButton = {
-                Button(enabled = !busy && selected.isNotBlank() && plate.isNotBlank(), onClick = {
-                    save("register",JSONObject().put("vehicle",selected).put("plate",plate).put("thermal_bag",bag))
-                }) { Text(if (busy) "Saving…" else "Submit for review") }
-            },
-            dismissButton = { TextButton(enabled = !busy,onClick = { editing = false }) { Text("Back") } }
-        )
     }
 }
 
