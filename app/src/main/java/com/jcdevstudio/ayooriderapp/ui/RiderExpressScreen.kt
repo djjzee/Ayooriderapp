@@ -59,6 +59,7 @@ private fun RiderMyVehicles(token: String) {
     var loading by remember(token) { mutableStateOf(true) }
     var failed by remember(token) { mutableStateOf(false) }
     var refresh by remember(token) { mutableIntStateOf(0) }
+    var adding by remember(token) { mutableStateOf(false) }
 
     LaunchedEffect(token, refresh) {
         loading = true
@@ -128,11 +129,136 @@ private fun RiderMyVehicles(token: String) {
             TextButton(onClick = { refresh++ }, enabled = !loading) {
                 Text(if (failed) "Try again" else "Refresh vehicles")
             }
-            Text("Additional vehicle registration and switching are not available yet.",
+            if (data?.optBoolean("registration_enabled") == true && !failed) {
+                Button(onClick = { adding = true }, enabled = !loading,
+                    modifier = Modifier.fillMaxWidth()) { Text("Add New Vehicle") }
+            } else {
+                Text("Additional vehicle registration is not available for this account yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text("Vehicle switching will be available after the new approval and dispatch system is ready.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+    if (adding) {
+        PartnerVehicleRegistration(token, onDismiss = { adding = false },
+            onSubmitted = { adding = false; refresh++ })
+    }
+}
+
+@Composable
+private fun PartnerVehicleRegistration(token: String, onDismiss: () -> Unit, onSubmitted: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val types = listOf("motorcycle", "bicycle", "sedan", "crossover", "minivan",
+        "pickup", "cargo_van", "long_van")
+    var type by remember { mutableStateOf("") }
+    var plate by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val documents = remember { mutableStateMapOf<String, ByteArray>() }
+    val processing = remember { mutableStateMapOf<String, Boolean>() }
+    val required = if (type == "bicycle") listOf("front", "side", "back")
+        else listOf("or", "cr", "front", "side", "back")
+    val labels = mapOf("or" to "Official Receipt (OR)", "cr" to "Certificate of Registration (CR)",
+        "front" to "Front vehicle photo", "side" to "Side vehicle photo", "back" to "Back vehicle photo")
+    val preparing = processing.values.any { it }
+    val validPlate = type == "bicycle" || plate.replace(" ", "").replace("-", "").matches(Regex("[A-Z0-9]{1,24}"))
+    val ready = type.isNotBlank() && validPlate && required.all {
+        val bytes = documents[it]
+        bytes != null && bytes.isNotEmpty() && bytes.size <= 1572864
+    } && !preparing && !busy
+
+    AlertDialog(
+        onDismissRequest = { if (!busy && !preparing) onDismiss() },
+        title = { Text("Add New Vehicle") },
+        text = {
+            Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Use your existing AYOO account. Only the new vehicle details and documents are needed.")
+                Text("Vehicle type", style = MaterialTheme.typography.titleMedium)
+                types.forEach { code ->
+                    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                        .selectable(type == code, enabled = !busy && !preparing, role = Role.RadioButton) {
+                            if (type != code) {
+                                type = code
+                                plate = ""
+                                documents.clear()
+                                processing.clear()
+                                error = null
+                            }
+                        }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(type == code, onClick = null)
+                        Text(partnerVehicleLabel(code), Modifier.padding(start = 8.dp))
+                    }
+                }
+                if (type.isNotBlank()) {
+                    if (type != "bicycle") {
+                        OutlinedTextField(value = plate, onValueChange = {
+                            plate = it.uppercase(Locale.ROOT).take(30)
+                        }, label = { Text("Plate number") }, singleLine = true,
+                            enabled = !busy, modifier = Modifier.fillMaxWidth())
+                    }
+                    Text("Required vehicle documents", style = MaterialTheme.typography.titleMedium)
+                    key(type) {
+                        required.forEach { field ->
+                            key(field) {
+                                RiderRegistrationDocumentPicker(
+                                    title = labels.getValue(field),
+                                    hint = "Take a clear photo or upload an image.",
+                                    selected = documents.containsKey(field),
+                                    enabled = !busy && !preparing,
+                                    onProcessingChanged = { processing[field] = it },
+                                    onImageReady = { bytes ->
+                                        if (bytes.size <= 1572864 && bytes.isNotEmpty()) {
+                                            documents[field] = bytes
+                                            error = null
+                                        } else {
+                                            documents.remove(field)
+                                            error = "Image is too large. Choose a smaller photo."
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    Text("AYOO will review the documents and your license eligibility before approval. This vehicle cannot receive jobs yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            Button(enabled = ready, onClick = {
+                busy = true
+                error = null
+                scope.launch {
+                    try {
+                        val body = JSONObject().put("vehicle_code", type)
+                            .put("plate", if (type == "bicycle") "" else plate.trim())
+                        val photos = JSONObject()
+                        required.forEach { field ->
+                            photos.put(field, android.util.Base64.encodeToString(documents.getValue(field), android.util.Base64.NO_WRAP))
+                        }
+                        body.put("documents", photos)
+                        RiderApiClient.registerPartnerVehicle(token, body)
+                        onSubmitted()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        error = e.message ?: "Unable to submit the vehicle."
+                    } finally {
+                        busy = false
+                    }
+                }
+            }) { Text(if (busy) "Submitting…" else "Submit for Approval") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !busy && !preparing) { Text("Cancel") }
+        }
+    )
 }
 
 @Composable
