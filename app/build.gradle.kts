@@ -35,7 +35,7 @@ android {
         minSdk = 24
         targetSdk = 36
         versionCode = 35
-        versionName = "1.31"
+        versionName = "1.35"
         buildConfigField("String", "GOOGLE_OAUTH_WEB_CLIENT_ID", "\"$ayooGoogleWebClientId\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
