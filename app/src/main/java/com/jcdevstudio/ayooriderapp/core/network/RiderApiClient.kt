@@ -141,6 +141,11 @@ object RiderApiClient {
             request("GET", "rider/vehicles/index.php", token = token).getJSONObject("data")
         }
 
+    internal suspend fun registerPartnerVehicle(token: String, body: JSONObject): JSONObject =
+        withContext(Dispatchers.IO) {
+            request("POST", "rider/vehicles/register.php", body, token).getJSONObject("data")
+        }
+
     val expiredSessionToken = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     suspend fun checkSession(token: String) = withContext(Dispatchers.IO) { request("GET", "rider/auth/session.php", token=token); Unit }
     suspend fun loadSharedTrip(token: String): JSONObject? = withContext(Dispatchers.IO) {
