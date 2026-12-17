@@ -767,8 +767,8 @@ private fun RiderRegisterContent(onBack: () -> Unit, googleRegistration: RiderGo
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text("Rider registration", fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
                     Text("Vehicle type", fontSize = 19.sp, fontWeight = FontWeight.SemiBold)
-                    listOf("Motorcycle", "Bicycle").forEach { type ->
-                        RegistrationChoice(type, vehicleType == type, !checkingOperator) {
+                    listOf("Motorcycle", "Bicycle", "sedan", "crossover", "minivan", "pickup", "cargo_van", "long_van").forEach { type ->
+                        RegistrationChoice(partnerVehicleLabel(type), vehicleType == type, !checkingOperator) {
                             if (vehicleType != type) { documents = emptyMap(); vehiclePlate = ""; step = 0 }
                             vehicleType = type; error = null
                         }
@@ -817,7 +817,7 @@ private fun RiderRegisterContent(onBack: () -> Unit, googleRegistration: RiderGo
     ) else listOf(
         listOf("profile_image" to "Your picture", "or_image" to "Official Receipt (OR)", "cr_image" to "Certificate of Registration (CR)"),
         listOf("license_front_image" to "Driver’s license · front", "license_back_image" to "Driver’s license · back", "license_selfie_image" to "Selfie with your license"),
-        listOf("motor_front_image" to "Motorcycle · front", "motor_back_image" to "Motorcycle · back", "motor_side_image" to "Motorcycle · side")
+        listOf("motor_front_image" to "Vehicle · front", "motor_side_image" to "Vehicle · side", "motor_back_image" to "Vehicle · back")
     )
     val titles = listOf("Personal details", "Verification", if (bicycle) "Valid ID" else "Driver’s license", "Vehicle photos")
     val listState = rememberLazyListState()
@@ -869,7 +869,7 @@ private fun RiderRegisterContent(onBack: () -> Unit, googleRegistration: RiderGo
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text("Step ${step + 1} of 4", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.weight(1f))
-                        Text(vehicleType, fontSize = 15.sp, color = AyooMuted)
+                        Text(partnerVehicleLabel(vehicleType), fontSize = 15.sp, color = AyooMuted)
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         repeat(4) { index -> Box(Modifier.weight(1f).height(5.dp).clip(RoundedCornerShape(4.dp)).background(if (index <= step) AyooPink else MaterialTheme.colorScheme.surfaceVariant)) }
@@ -913,7 +913,7 @@ private fun RiderRegisterContent(onBack: () -> Unit, googleRegistration: RiderGo
                             RegistrationInput("Mobile number", phone, { phone = normalizeRiderMobile(it) }, !loading, keyboardType = KeyboardType.Phone, prefix = "+63 ")
                         }
                         if (!bicycle) item {
-                            RegistrationInput("Plate number", vehiclePlate, { vehiclePlate = it.uppercase(Locale.ROOT).filter { char -> char in 'A'..'Z' || char in '0'..'9' }.take(6) }, !loading)
+                            RegistrationInput("Plate number", vehiclePlate, { vehiclePlate = it.uppercase(Locale.ROOT).filter { char -> char in 'A'..'Z' || char in '0'..'9' }.take(24) }, !loading)
                         }
                         item {
                             RegistrationInput("Password", password, { password = it }, !loading, keyboardType = KeyboardType.Password, secret = !showPassword, toggleSecret = { showPassword = !showPassword }, toggleLabel = if (showPassword) "Hide" else "Show", hint = "8 characters minimum")

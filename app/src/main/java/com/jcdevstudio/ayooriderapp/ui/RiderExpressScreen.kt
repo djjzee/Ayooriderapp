@@ -13,6 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -38,7 +40,7 @@ private fun riderExpressSchedule(row: JSONObject): String? {
     return utc.parse(row.getString("scheduled_at"))?.let(local::format)
 }
 
-private fun partnerVehicleLabel(code: String): String = when (code.lowercase(Locale.ROOT)) {
+internal fun partnerVehicleLabel(code: String): String = when (code.lowercase(Locale.ROOT)) {
     "bicycle" -> "Bicycle"
     "motorcycle" -> "Motorcycle"
     "sedan" -> "Sedan"
@@ -54,7 +56,7 @@ private fun JSONObject.vehicleText(key: String): String =
     if (isNull(key)) "" else optString(key).trim()
 
 @Composable
-private fun RiderMyVehicles(token: String) {
+private fun RiderMyVehicles(token: String, onRefreshProfile: () -> Unit) {
     var data by remember(token) { mutableStateOf<JSONObject?>(null) }
     var loading by remember(token) { mutableStateOf(true) }
     var failed by remember(token) { mutableStateOf(false) }
@@ -126,7 +128,7 @@ private fun RiderMyVehicles(token: String) {
                     }
                 }
             }
-            TextButton(onClick = { refresh++ }, enabled = !loading) {
+            TextButton(onClick = { refresh++; onRefreshProfile() }, enabled = !loading) {
                 Text(if (failed) "Try again" else "Refresh vehicles")
             }
             if (data?.optBoolean("registration_enabled") == true && !failed) {
@@ -137,14 +139,11 @@ private fun RiderMyVehicles(token: String) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text("Vehicle switching will be available after the new approval and dispatch system is ready.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
     if (adding) {
         PartnerVehicleRegistration(token, onDismiss = { adding = false },
-            onSubmitted = { adding = false; refresh++ })
+            onSubmitted = { adding = false; refresh++; onRefreshProfile() })
     }
 }
 
@@ -170,16 +169,20 @@ private fun PartnerVehicleRegistration(token: String, onDismiss: () -> Unit, onS
         bytes != null && bytes.isNotEmpty() && bytes.size <= 1572864
     } && !preparing && !busy
 
-    AlertDialog(
-        onDismissRequest = { if (!busy && !preparing) onDismiss() },
-        title = { Text("Add New Vehicle") },
-        text = {
-            Column(Modifier.heightIn(max = 440.dp).verticalScroll(rememberScrollState()),
+    Dialog(onDismissRequest = { if (!busy && !preparing) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onDismiss, enabled = !busy && !preparing) { Text("← Back") }
+                Text("Vehicle registration", style = MaterialTheme.typography.titleLarge)
+            }
+            HorizontalDivider()
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Use your existing AYOO account. Only the new vehicle details and documents are needed.")
                 Text("Vehicle type", style = MaterialTheme.typography.titleMedium)
                 types.forEach { code ->
-                    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
                         .selectable(type == code, enabled = !busy && !preparing, role = Role.RadioButton) {
                             if (type != code) {
                                 type = code
@@ -223,15 +226,14 @@ private fun PartnerVehicleRegistration(token: String, onDismiss: () -> Unit, onS
                             }
                         }
                     }
-                    Text("AYOO will review the documents and your license eligibility before approval. This vehicle cannot receive jobs yet.",
+                    Text("AYOO will review your vehicle documents before approval.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
-        },
-        confirmButton = {
-            Button(enabled = ready, onClick = {
+            Surface(color = MaterialTheme.colorScheme.surface) {
+            Button(modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 52.dp), enabled = ready, onClick = {
                 busy = true
                 error = null
                 scope.launch {
@@ -254,11 +256,10 @@ private fun PartnerVehicleRegistration(token: String, onDismiss: () -> Unit, onS
                     }
                 }
             }) { Text(if (busy) "Submitting…" else "Submit for Approval") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !busy && !preparing) { Text("Cancel") }
+            }
         }
-    )
+        }
+    }
 }
 
 @Composable
@@ -281,13 +282,17 @@ internal fun RiderExpressSettings(token: String) {
         }
     }
     val profile = data?.optJSONObject("profile")
-    val vehicles = data?.optJSONArray("vehicles").expressObjects()
+    val approvedVehicles = data?.optJSONArray("approved_vehicles").expressObjects()
+    var chosenVehicle by remember(token) { mutableStateOf<Long?>(null) }
+    val enabled = profile?.optInt("opted_in") == 1
+    val selected = chosenVehicle ?: profile?.optLong("id") ?: approvedVehicles.firstOrNull()?.optLong("id")
     fun save(action: String, body: JSONObject) {
         busy = true
         error = null
         scope.launch {
             try {
                 RiderApiClient.express(token,action,body)
+                chosenVehicle = null
                 revision++
             } catch (e: CancellationException) {
                 throw e
@@ -297,27 +302,33 @@ internal fun RiderExpressSettings(token: String) {
             }
         }
     }
-    RiderMyVehicles(token)
+    RiderMyVehicles(token) { revision++ }
     Spacer(Modifier.height(12.dp))
     OutlinedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("AYOO Express", style = MaterialTheme.typography.titleMedium)
-            val approved = profile?.optString("review_status") == "approved"
+            if (approvedVehicles.isEmpty()) {
+                Text("An approved vehicle is required to receive Express jobs.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Text("Vehicle for Express", style = MaterialTheme.typography.labelLarge)
+                approvedVehicles.forEach { item ->
+                    val id = item.optLong("id")
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected == id,
+                        enabled = !busy && !enabled, role = Role.RadioButton) { chosenVehicle = id }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected == id, onClick = null)
+                        Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                            Text(partnerVehicleLabel(item.optString("vehicle_code")))
+                            Text(item.optString("plate"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Accept AYOO Express", Modifier.weight(1f))
-                Switch(checked = profile?.optInt("opted_in") == 1, enabled = approved && !busy,
-                    onCheckedChange = { save("opt_in",JSONObject().put("enabled",it)) })
+                Switch(checked = enabled, enabled = (enabled || selected != null) && !busy,
+                    onCheckedChange = { save("opt_in",JSONObject().put("enabled",it).put("vehicle_id", selected ?: 0L)) })
             }
-            if (profile != null) {
-                val label = vehicles.firstOrNull { it.optString("code") == profile.optString("vehicle_code") }?.optString("label").orEmpty()
-                Text("$label · ${profile.optString("plate")}")
-                Text(when (profile.optString("review_status")) {
-                    "approved" -> "Vehicle approved"
-                    "rejected" -> "Vehicle not approved"
-                    else -> "Waiting for vehicle approval"
-                }, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Text("Register additional vehicles in My Vehicles. Vehicle documents are required.",
+            Text("Go offline before switching to another vehicle.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             error?.let {
