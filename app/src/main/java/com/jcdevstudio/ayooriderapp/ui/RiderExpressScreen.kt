@@ -433,6 +433,9 @@ internal fun RiderExpressJobs(
         if (showActive && booking == null && data != null) Text("No active Express delivery.")
         if (!showActive && data != null) {
             val jobs = data?.optJSONArray("jobs").expressObjects()
+            data?.optDouble("pickup_radius_km", Double.NaN)?.takeIf { it.isFinite() }?.let { radius ->
+                Text("Pickup search · ${String.format(Locale.US, "%.1f", radius)} km", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (jobs.isEmpty()) Text("No matching Express jobs nearby.")
             jobs.forEach { row ->
                 val jobId = row.optLong("id")
