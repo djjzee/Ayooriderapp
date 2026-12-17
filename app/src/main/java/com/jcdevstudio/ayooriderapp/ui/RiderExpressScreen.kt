@@ -33,6 +33,14 @@ private fun JSONArray?.expressObjects(): List<JSONObject> =
 
 private fun riderExpressMoney(cents: Int): String = "₱" + String.format(Locale.US,"%,.2f",cents / 100.0)
 
+private fun expressServiceLabel(code: String): String = when (code) {
+    "verify_driver" -> "Show driver profile at pickup"
+    "thermal_bag" -> "Insulated box required"
+    "fragile" -> "Fragile parcel"
+    "loading_help" -> "Extra helper"
+    else -> ""
+}
+
 private fun riderExpressSchedule(row: JSONObject): String? {
     if (row.isNull("scheduled_at")) return null
     val utc = SimpleDateFormat("yyyy-MM-dd HH:mm:ss",Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
@@ -427,16 +435,30 @@ internal fun RiderExpressJobs(
             val jobs = data?.optJSONArray("jobs").expressObjects()
             if (jobs.isEmpty()) Text("No matching Express jobs nearby.")
             jobs.forEach { row ->
+                val jobId = row.optLong("id")
+                var requirementsConfirmed by remember(jobId) { mutableStateOf(false) }
                 OutlinedCard(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(14.dp),verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         Text("EX-${row.optLong("id")} · ${row.optString("vehicle_label")}",style = MaterialTheme.typography.titleMedium)
                         Text("${row.optDouble("pickup_km")} km to pickup · ${row.optInt("distance_m") / 1000.0} km delivery")
                         val info = row.getJSONObject("details")
+                        val required = info.optJSONArray("options")?.let { items ->
+                            (0 until items.length()).any { items.optString(it) in listOf("loading_help", "thermal_bag") }
+                        } == true
                         Text("${info.optInt("weight_grams") / 1000.0} kg · ${info.optInt("stop_count")} extra stops")
                         Text("Delivery fee and tip · ${riderExpressMoney(row.optInt("fee_cents") + row.optInt("tip_cents"))}")
+                        if (row.optString("payment_method", "cash") != "cash") Text("Prepaid delivery")
+                        info.optJSONArray("options")?.let { extras ->
+                            for (index in 0 until extras.length()) expressServiceLabel(extras.optString(index)).takeIf { it.isNotBlank() }?.let { Text(it) }
+                        }
+                        if (info.optInt("wait_minutes") > 0) Text("Waiting time · ${info.optInt("wait_minutes")} min")
                         riderExpressSchedule(row)?.let { Text("Pickup $it") }
                         if (row.optInt("cod_cents") > 0) Text("Parcel COD · ${riderExpressMoney(row.optInt("cod_cents"))}")
-                        Button(enabled = !busy,onClick = { submit("accept",JSONObject().put("id",row.getLong("id"))) }) { Text("Accept delivery") }
+                        if (required) Row(Modifier.fillMaxWidth().selectable(requirementsConfirmed, role = Role.Checkbox) { requirementsConfirmed = !requirementsConfirmed }, verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(requirementsConfirmed, onCheckedChange = null)
+                            Text("I can provide the requested add-ons.")
+                        }
+                        Button(enabled = !busy && (!required || requirementsConfirmed),onClick = { submit("accept",JSONObject().put("id",jobId).put("requirements_confirmed",requirementsConfirmed)) }) { Text("Accept delivery") }
                     }
                 }
             }
@@ -448,7 +470,8 @@ internal fun RiderExpressJobs(
             val last = points.lastIndex
             val point = points.getOrNull(step)
             val label = when (step) { 0 -> "Pickup"; last -> "Drop-off"; else -> "Stop $step" }
-            val collectsFee = if (booking.optString("payer") == "pickup") step == 0 else step == last
+            val prepaid = booking.optString("payment_method", "cash") != "cash"
+            val collectsFee = !prepaid && (if (booking.optString("payer") == "pickup") step == 0 else step == last)
             val fee = if (collectsFee) booking.optInt("fee_cents") + booking.optInt("tip_cents") else 0
             val cod = if (step == last) booking.optInt("cod_cents") else 0
             Text("EX-${booking.optLong("id")} · $label",style = MaterialTheme.typography.titleLarge)
@@ -457,13 +480,7 @@ internal fun RiderExpressJobs(
             details.optString("notes").takeIf { it.isNotBlank() }?.let { Text(it) }
             val extras = details.optJSONArray("options")
             if (extras != null) for (index in 0 until extras.length()) {
-                val text = when (extras.optString(index)) {
-                    "verify_driver" -> "Show your Rider app profile at pickup"
-                    "thermal_bag" -> "Thermal bag preferred"
-                    "fragile" -> "Fragile parcel"
-                    "loading_help" -> "Loading help requested"
-                    else -> ""
-                }
+                val text = expressServiceLabel(extras.optString(index))
                 if (text.isNotBlank()) Text(text,color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (details.optInt("wait_minutes") > 0) Text("Extra waiting · ${details.optInt("wait_minutes")} min")
@@ -472,18 +489,21 @@ internal fun RiderExpressJobs(
                     Column(Modifier.padding(14.dp),verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(point.optString("address"),style = MaterialTheme.typography.titleMedium)
                         Text(point.optString("name"))
-                        val phone = point.optString("phone")
                         OutlinedButton(onClick = { onNavigate(point.getDouble("latitude"),point.getDouble("longitude"),label) }) { Text("Navigate") }
-                        if (phone.isNotBlank()) TextButton(onClick = {
+                        listOf("phone" to "Call contact", "alternate_phone" to "Call alternate number").forEach { (key, text) ->
+                            val phone = point.optString(key)
+                            if (phone.isNotBlank()) TextButton(onClick = {
                             try {
                                 context.startActivity(Intent(Intent.ACTION_DIAL,Uri.fromParts("tel",phone,null)))
                             } catch (_: android.content.ActivityNotFoundException) {
                                 error = "Dialer is unavailable. $phone"
                             }
-                        }) { Text("Call contact") }
+                            }) { Text(text) }
+                        }
                     }
                 }
                 if (fee > 0) Text("Collect delivery fee and tip · ${riderExpressMoney(fee)}")
+                if (prepaid) Text("Delivery fee paid online")
                 if (cod > 0) Text("Collect parcel COD · ${riderExpressMoney(cod)}")
                 val actionLabel = when (step) { 0 -> "Confirm pickup"; last -> "Complete delivery"; else -> "Complete stop" }
                 val payload = JSONObject().put("id",booking.getLong("id")).put("stop",step)

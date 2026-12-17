@@ -133,7 +133,7 @@ data class RiderDemandPoint(
 object RiderApiClient {
     internal suspend fun express(token: String, action: String, body: JSONObject? = null): JSONObject =
         withContext(Dispatchers.IO) {
-            request(if (body == null) "GET" else "POST", "express/index.php?action=$action", body, token).getJSONObject("data")
+            request(if (body == null) "GET" else "POST", "express/index.php?action=$action&express_v2=1", body, token).getJSONObject("data")
         }
 
     internal suspend fun partnerVehicles(token: String): JSONObject =
