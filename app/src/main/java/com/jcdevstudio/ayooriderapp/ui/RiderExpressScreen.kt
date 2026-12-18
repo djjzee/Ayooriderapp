@@ -33,6 +33,25 @@ private fun JSONArray?.expressObjects(): List<JSONObject> =
 
 private fun riderExpressMoney(cents: Int): String = "₱" + String.format(Locale.US,"%,.2f",cents / 100.0)
 
+@Composable
+private fun ExpressJobEarnings(row: JSONObject, commissionDue: Int, showPayment: Boolean = true) {
+    val fare = row.optInt("fee_cents")
+    val tip = row.optInt("tip_cents")
+    val commission = row.optInt("commission_cents")
+    val net = row.optInt("rider_earnings_cents", fare + tip)
+    val rate = String.format(Locale.US, "%.2f", row.optInt("commission_bps") / 100.0).trimEnd('0').trimEnd('.')
+    Text("Your earnings · ${riderExpressMoney(net)}", style = MaterialTheme.typography.titleLarge)
+    Text("Delivery fare ${riderExpressMoney(fare)} · Tip ${riderExpressMoney(tip)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("AYOO commission ($rate%) · ${riderExpressMoney(commission)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (row.optString("payment_method", "cash") == "cash" && showPayment) {
+        Text("Collect ${riderExpressMoney(fare + tip)} for delivery", style = MaterialTheme.typography.bodyMedium)
+    } else if (row.optString("payment_method", "cash") != "cash") {
+        if (showPayment) Text("Prepaid delivery", style = MaterialTheme.typography.bodyMedium)
+        val offset = minOf(commissionDue, (fare - commission).coerceAtLeast(0))
+        if (offset > 0) Text("Estimated commission balance deduction · ${riderExpressMoney(offset)}", style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
 private fun expressServiceLabel(code: String): String = when (code) {
     "verify_driver" -> "Show driver profile at pickup"
     "thermal_bag" -> "Insulated box required"
@@ -449,8 +468,7 @@ internal fun RiderExpressJobs(
                             (0 until items.length()).any { items.optString(it) in listOf("loading_help", "thermal_bag") }
                         } == true
                         Text("${info.optInt("weight_grams") / 1000.0} kg · ${info.optInt("stop_count")} extra stops")
-                        Text("Delivery fee and tip · ${riderExpressMoney(row.optInt("fee_cents") + row.optInt("tip_cents"))}")
-                        if (row.optString("payment_method", "cash") != "cash") Text("Prepaid delivery")
+                        ExpressJobEarnings(row, data?.optInt("commission_due_cents") ?: 0)
                         info.optJSONArray("options")?.let { extras ->
                             for (index in 0 until extras.length()) expressServiceLabel(extras.optString(index)).takeIf { it.isNotBlank() }?.let { Text(it) }
                         }
@@ -478,6 +496,7 @@ internal fun RiderExpressJobs(
             val fee = if (collectsFee) booking.optInt("fee_cents") + booking.optInt("tip_cents") else 0
             val cod = if (step == last) booking.optInt("cod_cents") else 0
             Text("EX-${booking.optLong("id")} · $label",style = MaterialTheme.typography.titleLarge)
+            ExpressJobEarnings(booking, data?.optInt("commission_due_cents") ?: 0, showPayment = false)
             Text(details.optString("parcel"))
             if (step == 0) riderExpressSchedule(booking)?.let { Text("Pickup $it") }
             details.optString("notes").takeIf { it.isNotBlank() }?.let { Text(it) }

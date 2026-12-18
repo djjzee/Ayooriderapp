@@ -2139,6 +2139,23 @@ private fun EarningsScreen(session: RiderSessionManager, refreshTick: Int) {
                     item {
                         FinanceHeroCard("Today's non-COD earnings", peso(s.todayWithdrawableEarnings), "${s.totalDeliveries} completed deliveries", AyooPink)
                     }
+                    s.expressEarnings?.let { express ->
+                        item {
+                            Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .45f))) {
+                                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("AYOO Express earnings", style = MaterialTheme.typography.titleMedium)
+                                    Text(peso(express.earningsCents / 100.0), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                                    Text("${express.deliveries} completed deliveries", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    FinanceValueRow("Cash earnings", peso(express.cashEarningsCents / 100.0))
+                                    FinanceValueRow("Prepaid earnings", peso(express.prepaidEarningsCents / 100.0))
+                                    FinanceValueRow("Commission settled from earnings", peso(express.commissionOffsetCents / 100.0))
+                                    HorizontalDivider()
+                                    FinanceValueRow("Commission due", peso(express.commissionDueCents / 100.0), if (express.commissionDueCents > 0) AyooOrange else AyooGreen)
+                                    if (express.commissionDueCents > 0) Text("Future prepaid Express fare earnings will settle this balance.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                        }
+                    }
                     item {
                         Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .45f))) {
                             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

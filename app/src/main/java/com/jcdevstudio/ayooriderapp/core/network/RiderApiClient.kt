@@ -133,7 +133,7 @@ data class RiderDemandPoint(
 object RiderApiClient {
     internal suspend fun express(token: String, action: String, body: JSONObject? = null): JSONObject =
         withContext(Dispatchers.IO) {
-            request(if (body == null) "GET" else "POST", "express/index.php?action=$action&express_v2=1", body, token).getJSONObject("data")
+            request(if (body == null) "GET" else "POST", "express/index.php?action=$action&express_v2=1&express_commission=1", body, token).getJSONObject("data")
         }
 
     internal suspend fun partnerVehicles(token: String): JSONObject =
@@ -419,7 +419,18 @@ object RiderApiClient {
                 payoutReserved = s.optDouble("payout_reserved"),
                 minimumPayout = s.optDouble("minimum_payout", 500.0),
                 settlementPayoutMode = s.optJSONObject("phase6_settlement") != null,
-                accountingEligibleEarnings = s.optJSONObject("phase6_settlement")?.optDouble("accounting_eligible_amount") ?: 0.0
+                accountingEligibleEarnings = s.optJSONObject("phase6_settlement")?.optDouble("accounting_eligible_amount") ?: 0.0,
+                expressEarnings = s.optJSONObject("express_earnings")?.let { express ->
+                    com.jcdevstudio.ayooriderapp.model.ExpressEarningsSummary(
+                        deliveries = express.optInt("deliveries"),
+                        earningsCents = express.optLong("earnings_cents"),
+                        cashEarningsCents = express.optLong("cash_earnings_cents"),
+                        prepaidEarningsCents = express.optLong("prepaid_earnings_cents"),
+                        commissionCents = express.optLong("commission_cents"),
+                        commissionDueCents = express.optLong("commission_due_cents"),
+                        commissionOffsetCents = express.optLong("commission_offset_cents")
+                    )
+                }
             ),
             deliveries = deliveries,
             remittances = remittances,

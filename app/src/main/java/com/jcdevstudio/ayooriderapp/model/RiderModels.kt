@@ -145,7 +145,18 @@ data class RiderFinanceSummary(
     val minimumPayout: Double = 500.0,
     val settlementPayoutMode: Boolean = false,
     val accountingEligibleEarnings: Double = 0.0,
-    val codCreditAllocation: Boolean = false
+    val codCreditAllocation: Boolean = false,
+    val expressEarnings: ExpressEarningsSummary? = null
+)
+
+data class ExpressEarningsSummary(
+    val deliveries: Int,
+    val earningsCents: Long,
+    val cashEarningsCents: Long,
+    val prepaidEarningsCents: Long,
+    val commissionCents: Long,
+    val commissionDueCents: Long,
+    val commissionOffsetCents: Long
 )
 
 data class RiderFinanceDelivery(
