@@ -22,10 +22,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -42,6 +44,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -69,17 +73,21 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Settings as SettingsIcon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
@@ -88,6 +96,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,6 +108,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
@@ -114,6 +124,8 @@ import com.jcdevstudio.ayooriderapp.core.location.RiderLocationSyncState
 import com.jcdevstudio.ayooriderapp.core.location.RiderLocationService
 import com.jcdevstudio.ayooriderapp.core.location.rememberRiderLocationSync
 import com.jcdevstudio.ayooriderapp.core.network.RiderApiClient
+import com.jcdevstudio.ayooriderapp.core.network.RiderBookingType
+import com.jcdevstudio.ayooriderapp.core.network.RiderBookingTypes
 import com.jcdevstudio.ayooriderapp.core.network.RiderGoogleRegistrationRequired
 import com.jcdevstudio.ayooriderapp.core.network.RiderOrderMessage
 import com.jcdevstudio.ayooriderapp.core.network.ProfilePhotoClient
@@ -174,10 +186,15 @@ private fun ayooOutlinedTextFieldColors() = OutlinedTextFieldDefaults.colors(
 
 private enum class RiderTab(val label: String) {
     HOME("Home"),
-    AVAILABLE("Jobs"),
+    AVAILABLE("Deliveries"),
     ACTIVE("Active"),
     EARNINGS("Earnings"),
     ACCOUNT("Account")
+}
+
+private enum class RiderAccountPage(val title: String) {
+    OVERVIEW("Account"), PROFILE("Personal information"), VEHICLES("Vehicles & Express"),
+    SETTINGS("Settings"), DEVICE("Shopping device approval")
 }
 
 @Composable
@@ -1033,13 +1050,49 @@ private fun RiderMain(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var tab by remember { mutableStateOf(RiderTab.HOME) }
-    var expressJobs by remember(tab) { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableStateOf(RiderTab.HOME) }
+    var expressJobs by rememberSaveable { mutableStateOf(false) }
+    var accountPage by rememberSaveable { mutableStateOf(RiderAccountPage.OVERVIEW) }
+    fun openTab(target: RiderTab) {
+        tab = target
+        expressJobs = false
+        accountPage = RiderAccountPage.OVERVIEW
+    }
     BackHandler(expressJobs) { expressJobs = false }
+    BackHandler(tab == RiderTab.ACCOUNT && accountPage != RiderAccountPage.OVERVIEW) { accountPage = RiderAccountPage.OVERVIEW }
     var refreshTick by remember { mutableStateOf(0) }
     var navProfilePhoto by remember { mutableStateOf<String?>(null) }
     val riderPreferences = remember { context.getSharedPreferences("ayoo_rider_preferences", Context.MODE_PRIVATE) }
     var autoAcceptEnabled by remember { mutableStateOf(riderPreferences.getBoolean("auto_accept_ready_orders", false)) }
+    var bookingTypes by remember { mutableStateOf<RiderBookingTypes?>(null) }
+    var bookingPreferencesSaving by remember { mutableStateOf(false) }
+    var bookingPreferenceRevision by remember { mutableStateOf(0) }
+    var expressEnabled by remember { mutableStateOf<Boolean?>(null) }
+    val bookingsPaused = bookingTypes?.allDisabled == true && expressEnabled == false
+    LaunchedEffect(session.token, tab, accountPage) {
+        if (tab == RiderTab.ACCOUNT && accountPage == RiderAccountPage.SETTINGS) {
+            val token = session.token ?: return@LaunchedEffect
+            val revision = bookingPreferenceRevision
+            try {
+                val saved = RiderApiClient.loadBookingPreferences(token)
+                if (!bookingPreferencesSaving && revision == bookingPreferenceRevision) {
+                    autoAcceptEnabled = saved.autoAcceptEnabled
+                    bookingTypes = saved.bookingTypes
+                    riderPreferences.edit().putBoolean("auto_accept_ready_orders", autoAcceptEnabled).apply()
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { /* The normal dispatch polling can retry. */ }
+        }
+    }
+    LaunchedEffect(session.token, bookingTypes?.allDisabled, tab, refreshTick) {
+        if (bookingTypes?.allDisabled == true && tab == RiderTab.HOME) {
+            val token = session.token ?: return@LaunchedEffect
+            expressEnabled = try {
+                RiderApiClient.express(token, "profile").optJSONObject("profile")?.optInt("opted_in") == 1
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { null }
+        }
+    }
     var defaultNavigation by remember {
         val saved = riderPreferences.getString("default_navigation_mode_v3", null)
             ?: riderPreferences.getString("default_navigation_mode_v2", "ask")
@@ -1058,7 +1111,7 @@ private fun RiderMain(
         val target=callReturn ?: return@LaunchedEffect
         if(target.token==session.token && target.service in listOf("order","pabili","pharmacy") && target.bookingId>0) {
             showNotifications=false;pushDialog=null;chatAlert=null;chatTargetOrderId=null
-            tab=RiderTab.ACTIVE;refreshTick++
+            openTab(RiderTab.ACTIVE);refreshTick++
         }
         com.jcdevstudio.ayooriderapp.calling.CallReturnNavigation.consume(target)
     }
@@ -1071,9 +1124,13 @@ private fun RiderMain(
         val token = session.token ?: return@LaunchedEffect
         while (true) {
             try {
+                val revision = bookingPreferenceRevision
                 val dispatch = RiderApiClient.loadDispatchState(token)
-                autoAcceptEnabled = dispatch.autoAcceptEnabled
-                riderPreferences.edit().putBoolean("auto_accept_ready_orders", autoAcceptEnabled).apply()
+                if (!bookingPreferencesSaving && revision == bookingPreferenceRevision) {
+                    autoAcceptEnabled = dispatch.autoAcceptEnabled
+                    bookingTypes = dispatch.bookingTypes
+                    riderPreferences.edit().putBoolean("auto_accept_ready_orders", autoAcceptEnabled).apply()
+                }
                 val offeredId = dispatch.offer?.id
                 val signalId = offeredId ?: dispatch.latestAssignmentId?.let { -it }
                 val newBooking = signalId?.takeIf { it !in announcedBookingIds }
@@ -1143,70 +1200,61 @@ private fun RiderMain(
     val pushedRoute=RiderPush.pendingRoute.value
     LaunchedEffect(pushedRoute) { pushedRoute?.let { route ->
         RiderPush.consumeRoute();pushDialog=route
-        when(route.target){"booking_offer","booking_details"->tab=RiderTab.HOME;"pickup","chat"->{tab=RiderTab.ACTIVE;chatTargetOrderId=route.serviceId};"cod_allocation","earnings"->tab=RiderTab.EARNINGS;"verification","account_status"->tab=RiderTab.ACCOUNT}
+        when(route.target){"booking_offer","booking_details"->openTab(RiderTab.HOME);"pickup","chat"->{openTab(RiderTab.ACTIVE);chatTargetOrderId=route.serviceId};"cod_allocation","earnings"->openTab(RiderTab.EARNINGS);"verification","account_status"->openTab(RiderTab.ACCOUNT)}
     }}
 
     Scaffold(
-        bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
-                RiderTab.entries.forEach { item ->
-                    val selected = tab == item
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = { tab = item },
-                        icon = {
-                            if (item == RiderTab.ACCOUNT && !navProfilePhoto.isNullOrBlank()) {
-                                AyooProfilePhoto(navProfilePhoto, 29.dp)
-                            } else {
-                                val icon = when (item) {
-                                    RiderTab.HOME -> Icons.Filled.Home
-                                    RiderTab.AVAILABLE -> Icons.AutoMirrored.Filled.List
-                                    RiderTab.ACTIVE -> Icons.Filled.CheckCircle
-                                    RiderTab.EARNINGS -> Icons.Filled.Star
-                                    RiderTab.ACCOUNT -> Icons.Filled.Person
-                                }
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = item.label,
-                                    modifier = Modifier.size(24.dp),
-                                    tint = if (selected) AyooTheme.colors.navigationActive else AyooTheme.colors.navigationInactive
-                                )
-                            }
-                        },
-                        label = { Text(item.label, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1) },
-                        colors = NavigationBarItemDefaults.colors(
-                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedIconColor = AyooTheme.colors.navigationActive,
-                            selectedTextColor = AyooTheme.colors.navigationActive,
-                            unselectedIconColor = AyooTheme.colors.navigationInactive,
-                            unselectedTextColor = AyooTheme.colors.navigationInactive
-                        )
-                    )
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            if (tab != RiderTab.HOME) {
+                val title = when {
+                    tab == RiderTab.ACCOUNT -> accountPage.title
+                    expressJobs -> if (tab == RiderTab.ACTIVE) "Express delivery" else "Express jobs"
+                    tab == RiderTab.ACTIVE || tab == RiderTab.AVAILABLE -> RiderTab.AVAILABLE.label
+                    else -> tab.label
                 }
+                val onBack: (() -> Unit)? = when {
+                    tab == RiderTab.ACCOUNT && accountPage != RiderAccountPage.OVERVIEW -> ({ accountPage = RiderAccountPage.OVERVIEW })
+                    expressJobs -> ({ expressJobs = false })
+                    else -> null
+                }
+                RiderPageHeader(title, onBack, onNotifications = { showNotifications = true })
+            }
+        },
+        bottomBar = {
+            if (tab != RiderTab.ACCOUNT || accountPage == RiderAccountPage.OVERVIEW) {
+                RiderBottomNavigation(tab, navProfilePhoto, ::openTab)
             }
         }
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
+        Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
             when (tab) {
                 RiderTab.HOME -> RiderMapHomeScreen(
                     session = session,
                     refreshTick = refreshTick,
                     locationSync = locationSync,
                     onRefresh = { refreshTick++ },
-                    onOpenJobs = { tab = RiderTab.AVAILABLE },
+                    onOpenJobs = { openTab(RiderTab.AVAILABLE) },
                     onOpenNotifications = { showNotifications = true },
                     darkMode = darkMode,
-                    autoAcceptEnabled = autoAcceptEnabled
+                    autoAcceptEnabled = autoAcceptEnabled,
+                    bookingsPaused = bookingsPaused
                 )
                 RiderTab.AVAILABLE, RiderTab.ACTIVE -> {
                     val showActive = tab == RiderTab.ACTIVE
                     val token = session.token
                     if (expressJobs && token != null) {
-                        RiderExpressJobs(token, showActive, onBack = { expressJobs = false },
+                        RiderExpressJobs(token, showActive,
                             onAccepted = { refreshTick++; tab = RiderTab.ACTIVE; expressJobs = true },
                             onNavigate = { lat, lng, label -> openMapPoint(context, lat, lng, label) })
                     } else {
                         Column(Modifier.fillMaxSize()) {
+                            TabRow(selectedTabIndex = if (showActive) 1 else 0, containerColor = MaterialTheme.colorScheme.surface) {
+                                Tab(selected = !showActive, onClick = { openTab(RiderTab.AVAILABLE) }, text = { Text("Available") },
+                                    selectedContentColor = AyooTheme.colors.navigationActive, unselectedContentColor = AyooTheme.colors.navigationInactive)
+                                Tab(selected = showActive, onClick = { openTab(RiderTab.ACTIVE) }, text = { Text("Active") },
+                                    selectedContentColor = AyooTheme.colors.navigationActive, unselectedContentColor = AyooTheme.colors.navigationInactive)
+                            }
                             if (token != null) RiderExpressShortcut(token, showActive) { expressJobs = true }
                             Box(Modifier.weight(1f)) {
                                 if (showActive) {
@@ -1218,9 +1266,9 @@ private fun RiderMain(
                                         onChanged = { refreshTick++ }
                                     )
                                 } else {
-                                    AvailableOrdersScreen(session, refreshTick, locationSync) {
+                                    AvailableOrdersScreen(session, refreshTick, locationSync, bookingsPaused) {
                                         refreshTick++
-                                        tab = RiderTab.HOME
+                                        openTab(RiderTab.HOME)
                                     }
                                 }
                             }
@@ -1230,17 +1278,46 @@ private fun RiderMain(
                 RiderTab.EARNINGS -> EarningsScreen(session, refreshTick)
                 RiderTab.ACCOUNT -> RiderAccountScreen(
                     session = session,
-                    onProfileChanged = { refreshTick++ },
+                    page = accountPage,
+                    onPageChanged = { accountPage = it },
+                    onOpenNotifications = { showNotifications = true },
                     themeMode = themeMode,
                     onThemeModeChanged = onThemeModeChanged,
                     autoAcceptEnabled = autoAcceptEnabled,
                     onAutoAcceptChanged = { enabled ->
-                        scope.launch {
-                            runCatching { RiderApiClient.setAutoAccept(session.token!!, enabled) }
-                                .onSuccess { saved -> autoAcceptEnabled=saved;riderPreferences.edit().putBoolean("auto_accept_ready_orders",saved).apply();refreshTick++ }
-                                .onFailure { Toast.makeText(context,it.message ?: "Unable to update Auto Accept.",Toast.LENGTH_SHORT).show() }
+                        if (!bookingPreferencesSaving) {
+                            bookingPreferencesSaving = true
+                            bookingPreferenceRevision++
+                            scope.launch {
+                                try {
+                                    val saved = RiderApiClient.setAutoAccept(session.token!!, enabled)
+                                    autoAcceptEnabled = saved
+                                    riderPreferences.edit().putBoolean("auto_accept_ready_orders",saved).apply()
+                                    refreshTick++
+                                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                catch (e: Exception) { Toast.makeText(context,e.message ?: "Unable to update Auto Accept.",Toast.LENGTH_SHORT).show() }
+                                finally { bookingPreferenceRevision++; bookingPreferencesSaving = false }
+                            }
                         }
                     },
+                    bookingTypes = bookingTypes,
+                    bookingPreferencesSaving = bookingPreferencesSaving,
+                    onBookingTypeChanged = { type, enabled ->
+                        if (!bookingPreferencesSaving) {
+                            bookingPreferencesSaving = true
+                            bookingPreferenceRevision++
+                            scope.launch {
+                                try {
+                                    bookingTypes = RiderApiClient.setBookingType(session.token!!, type, enabled)
+                                    refreshTick++
+                                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                                catch (e: Exception) { Toast.makeText(context,e.message ?: "Unable to update booking preference.",Toast.LENGTH_LONG).show() }
+                                finally { bookingPreferenceRevision++; bookingPreferencesSaving = false }
+                            }
+                        }
+                    },
+                    expressEnabled = expressEnabled,
+                    onExpressStatusChanged = { expressEnabled = it },
                     defaultNavigation = defaultNavigation,
                     onDefaultNavigationChanged = { navigation ->
                         defaultNavigation = navigation
@@ -1249,13 +1326,11 @@ private fun RiderMain(
                     onLoggedOut = onLoggedOut
                 )
             }
-            if (tab != RiderTab.HOME) {
-                IconButton(onClick={showNotifications=true},modifier=Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp).background(MaterialTheme.colorScheme.surface.copy(alpha=.92f),CircleShape)){Icon(painterResource(R.drawable.ic_push_notification),"Open Rider notifications",tint=MaterialTheme.colorScheme.primary)}
-            }
         }
     }
 
     if(showNotifications)RiderNotificationCenter{showNotifications=false}
+    BackHandler(showNotifications) { showNotifications = false }
     pushDialog?.let{r->if(r.target=="announcement"||r.target=="test"||r.target=="account_status")AlertDialog(onDismissRequest={pushDialog=null},title={Text(r.title)},text={Text(r.message)},confirmButton={TextButton(onClick={pushDialog=null}){Text("OK")}})}
 
     chatAlert?.let { (order, message) ->
@@ -1266,7 +1341,7 @@ private fun RiderMain(
             confirmButton = {
                 Button(onClick = {
                     chatTargetOrderId = order.id
-                    tab = RiderTab.ACTIVE
+                    openTab(RiderTab.ACTIVE)
                     chatAlert = null
                 }) { Text("Open message") }
             }
@@ -1315,6 +1390,39 @@ private fun RiderMain(
     }
 
 
+}
+
+@Composable
+private fun RiderBottomNavigation(tab: RiderTab, profilePhoto: String?, onOpen: (RiderTab) -> Unit) {
+    Column {
+        HorizontalDivider(color = AyooTheme.colors.divider)
+        NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+            RiderTab.entries.filter { it != RiderTab.ACTIVE }.forEach { item ->
+                val selected = tab == item || (item == RiderTab.AVAILABLE && tab == RiderTab.ACTIVE)
+                NavigationBarItem(
+                    selected = selected,
+                    onClick = { if (!selected) onOpen(item) },
+                    icon = {
+                        when (item) {
+                            RiderTab.HOME -> Icon(Icons.Filled.Home, null)
+                            RiderTab.AVAILABLE, RiderTab.ACTIVE -> Icon(Icons.AutoMirrored.Filled.List, null)
+                            RiderTab.EARNINGS -> Icon(painterResource(R.drawable.ic_ayoo_wallet), null, Modifier.size(24.dp))
+                            RiderTab.ACCOUNT -> if (!profilePhoto.isNullOrBlank()) AyooProfilePhoto(profilePhoto, 28.dp)
+                                else Icon(Icons.Filled.Person, null)
+                        }
+                    },
+                    label = { Text(item.label, style = MaterialTheme.typography.labelSmall) },
+                    colors = NavigationBarItemDefaults.colors(
+                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                        selectedIconColor = AyooTheme.colors.navigationActive,
+                        selectedTextColor = AyooTheme.colors.navigationActive,
+                        unselectedIconColor = AyooTheme.colors.navigationInactive,
+                        unselectedTextColor = AyooTheme.colors.navigationInactive
+                    )
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -1460,6 +1568,7 @@ private fun AvailableOrdersScreen(
     session: RiderSessionManager,
     refreshTick: Int,
     locationSync: RiderLocationSyncState,
+    bookingsPaused: Boolean,
     onAccepted: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -1549,14 +1658,15 @@ private fun AvailableOrdersScreen(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item { Text("Nearby jobs · within 5 km", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp) }
         error?.let { message -> item { ErrorCard(message) { scope.launch { load() } } } }
         if (loading) item { CenterLoading() }
         if (!loading && orders.isEmpty() && pabiliJobs.isEmpty() && pharmacyJobs.isEmpty()) {
-            item { EmptyCard(availabilityMessage ?: "No Ready for pickup jobs are available right now.") }
+            item { EmptyCard(if (bookingsPaused) "Bookings paused. Enable a service in Settings." else availabilityMessage ?: "No Ready for pickup jobs are available right now.") }
         }
         items(orders, key = { it.id }) { order ->
             ReadyPickupCompactCard(
@@ -1799,13 +1909,10 @@ private fun ActiveDeliveryScreen(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
-            Spacer(Modifier.height(18.dp))
-            Text(if(sharedTrip != null) "Shared delivery" else "Active delivery", fontSize = 27.sp, fontWeight = FontWeight.Bold)
-        }
         sharedTrip?.let { trip -> item { RiderSharedTripOverview(trip, orders) } }
         error?.let { message -> item { ErrorCard(message) { scope.launch { load() } } } }
         if (loading) item { CenterLoading() }
@@ -2018,11 +2125,11 @@ private fun ActiveDeliveryScreen(
     }
 }
 
-private enum class FinanceSection(val label: String, val symbol: String) {
-    EARNINGS("Earnings", "▣"),
-    BALANCE("Balance", "₱"),
-    PERFORMANCE("Performance", "▥"),
-    RECENT("Recent", "◷")
+private enum class FinanceSection(val label: String) {
+    EARNINGS("Earnings"),
+    BALANCE("COD"),
+    PERFORMANCE("Stats"),
+    RECENT("History")
 }
 
 @Composable
@@ -2034,6 +2141,8 @@ private fun EarningsScreen(session: RiderSessionManager, refreshTick: Int) {
     var error by remember { mutableStateOf<String?>(null) }
     var success by remember { mutableStateOf<String?>(null) }
     var section by remember { mutableStateOf(FinanceSection.EARNINGS) }
+    val financeScrollState = rememberLazyListState()
+    LaunchedEffect(section) { financeScrollState.scrollToItem(0) }
     var payoutAmount by remember { mutableStateOf("") }
     var payoutNote by remember { mutableStateOf("") }
     var payoutSubmitting by remember { mutableStateOf(false) }
@@ -2119,251 +2228,234 @@ private fun EarningsScreen(session: RiderSessionManager, refreshTick: Int) {
     }
 
     val data = finance
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            Spacer(Modifier.height(12.dp))
-            Text("Earnings & COD", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-            Text("Track your earnings, COD balance and remittance.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
-        }
-        item { FinanceSectionTabs(section) { section = it; success = null } }
-        error?.let { message -> item { ErrorCard(message) { scope.launch { load() } } } }
-        success?.let { message -> item { Surface(color = AyooTheme.colors.successSurface, shape = RoundedCornerShape(14.dp)) { Text(message, Modifier.padding(14.dp), color = AyooGreen, fontWeight = FontWeight.Bold) } } }
-        if (loading && data == null) item { CenterLoading() }
-        data?.let { f ->
-            val s = f.summary
-            when (section) {
-                FinanceSection.EARNINGS -> {
-                    item {
-                        FinanceHeroCard("Today's non-COD earnings", peso(s.todayWithdrawableEarnings), "${s.totalDeliveries} completed deliveries", AyooPink)
-                    }
-                    s.expressEarnings?.let { express ->
+    Column(Modifier.fillMaxSize()) {
+        FinanceSectionTabs(section) { section = it; success = null }
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            state = financeScrollState,
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            error?.let { message -> item { ErrorCard(message) { scope.launch { load() } } } }
+            success?.let { message -> item { Surface(color = AyooTheme.colors.successSurface, shape = RoundedCornerShape(14.dp)) { Text(message, Modifier.padding(14.dp), color = AyooGreen, fontWeight = FontWeight.Bold) } } }
+            if (loading && data == null) item { CenterLoading() }
+            data?.let { f ->
+                val s = f.summary
+                when (section) {
+                    FinanceSection.EARNINGS -> {
                         item {
-                            Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .45f))) {
-                                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Text("AYOO Express earnings", style = MaterialTheme.typography.titleMedium)
-                                    Text(peso(express.earningsCents / 100.0), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                                    Text("${express.deliveries} completed deliveries", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    FinanceValueRow("Cash earnings", peso(express.cashEarningsCents / 100.0))
-                                    FinanceValueRow("Prepaid earnings", peso(express.prepaidEarningsCents / 100.0))
-                                    FinanceValueRow("Commission settled from earnings", peso(express.commissionOffsetCents / 100.0))
-                                    HorizontalDivider()
-                                    FinanceValueRow("Commission due", peso(express.commissionDueCents / 100.0), if (express.commissionDueCents > 0) AyooOrange else AyooGreen)
-                                    if (express.commissionDueCents > 0) Text("Future prepaid Express fare earnings will settle this balance.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                            FinanceHeroCard("Today's non-COD earnings", peso(s.todayWithdrawableEarnings), "${s.totalDeliveries} completed deliveries")
+                        }
+                        item {
+                            val savedGcash = listOfNotNull(
+                                f.gcashName?.takeIf { it.isNotBlank() },
+                                f.gcashNumber?.takeIf { it.isNotBlank() }
+                            ).joinToString(" • ")
+                            Surface(color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .55f))) {
+                                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                    Text("Cashout to GCash", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                    FinanceValueRow("Available cashout", peso(s.payoutAvailable), AyooGreen)
+                                    FinanceValueRow("Minimum cashout", peso(s.minimumPayout))
+                                    Text("COD cash kept appears in History. Only separately cleared funds are available for GCash cashout.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                                    if (s.settlementPayoutMode) Text("TEST accounting earnings: ${peso(s.accountingEligibleEarnings)}. These are not yet cash-backed or available to withdraw.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                                    Text(
+                                        if (savedGcash.isBlank()) "Save your GCash details in Account first."
+                                        else "Destination: $savedGcash",
+                                        color = if (savedGcash.isBlank()) MaterialTheme.colorScheme.error else AyooGreen,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    OutlinedTextField(payoutAmount, { payoutAmount = it.filter { ch -> ch.isDigit() || ch == '.' }; error = null }, label = { Text("Cashout amount") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth(), colors = ayooOutlinedTextFieldColors())
+                                    OutlinedTextField(payoutNote, { payoutNote = it.take(300) }, label = { Text("Note (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth(), colors = ayooOutlinedTextFieldColors())
+                                    Button(
+                                        onClick = {
+                                            val amount = payoutAmount.toDoubleOrNull()
+                                            when {
+                                                amount == null || amount < s.minimumPayout -> error = "Enter a cashout amount of at least ${peso(s.minimumPayout)}."
+                                                amount > s.payoutAvailable -> error = "Amount is higher than your available earnings."
+                                                savedGcash.isBlank() -> error = "Save your GCash account in Account first."
+                                                else -> {
+                                                    payoutSubmitting = true
+                                                    scope.launch {
+                                                        try {
+                                                            RiderApiClient.submitPayout(session.token!!, amount, payoutNote)
+                                                            payoutAmount = ""; payoutNote = ""; success = "Cashout request sent to your saved GCash account."; load()
+                                                        } catch (e: Exception) { error = e.message ?: "Unable to request cashout." }
+                                                        finally { payoutSubmitting = false }
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        enabled = !payoutSubmitting && s.payoutAvailable >= s.minimumPayout && savedGcash.isNotBlank(),
+                                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = AyooPinkDeep)
+                                    ) { Text(if (payoutSubmitting) "Submitting…" else "Withdraw to GCash", fontWeight = FontWeight.Bold) }
+                                    WalletLaunchButton(session.token, "Secure cashout")
                                 }
                             }
                         }
-                    }
-                    item {
-                        Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .45f))) {
-                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                FinanceValueRow("Non-COD earnings today", peso(s.todayWithdrawableEarnings))
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = .35f))
-                                FinanceValueRow("Verified GCash cashout balance", peso(s.payoutAvailable), AyooGreen)
-                                Text("COD earnings are recorded as cash kept under Recent Jobs, not added to withdrawable earnings. The verified GCash cashout balance contains only separately cleared funds.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                        s.expressEarnings?.let { express ->
+                            item {
+                                Surface(color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .45f))) {
+                                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("AYOO Express earnings", style = MaterialTheme.typography.titleMedium)
+                                        Text(peso(express.earningsCents / 100.0), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                                        Text("${express.deliveries} completed deliveries", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        FinanceValueRow("Cash earnings", peso(express.cashEarningsCents / 100.0))
+                                        FinanceValueRow("Prepaid earnings", peso(express.prepaidEarningsCents / 100.0))
+                                        FinanceValueRow("Commission settled from earnings", peso(express.commissionOffsetCents / 100.0))
+                                        HorizontalDivider()
+                                        FinanceValueRow("Commission due", peso(express.commissionDueCents / 100.0), if (express.commissionDueCents > 0) AyooOrange else AyooGreen)
+                                        if (express.commissionDueCents > 0) Text("Future prepaid Express fare earnings will settle this balance.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                }
                             }
                         }
-                    }
-                    item {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surface,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .45f))
-                        ) {
-                            Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                                Text("My Cash Advances",fontSize = 18.sp,fontWeight = FontWeight.Bold)
-                                Text("Personal money used to pay stores. Reimbursement is separate from earnings and GCash cashout.",fontSize = 14.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                                FinanceValueRow("Pending receipt / Finance review",peso(f.cashAdvances.pendingCents/100.0),AyooOrange)
-                                FinanceValueRow("Approved, awaiting payout",peso(f.cashAdvances.approvedCents/100.0),AyooPinkDeep)
-                                FinanceValueRow("Recovered from customer COD",peso(f.cashAdvances.codOffsetCents/100.0),AyooGreen)
-                                FinanceValueRow("AYOO reimbursements paid",peso(f.cashAdvances.reimbursedCents/100.0),AyooGreen)
-                                Text("Cash-retained advances and delivery earnings are records only; they do not increase withdrawable AYOO earnings.",fontSize = 14.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                                if(f.cashAdvances.claims.isNotEmpty()) {
-                                    HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=.3f))
-                                    f.cashAdvances.claims.take(5).forEach { claim ->
-                                        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
-                                            Text("Order #${claim.orderId}",modifier=Modifier.weight(1f),color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize = 14.sp)
-                                            Text(claim.status.replace('_',' ').replaceFirstChar{it.uppercase()},fontSize = 14.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1)
-                                            Text(peso(claim.amountCents/100.0),fontSize = 14.sp,fontWeight=FontWeight.Bold,maxLines=1,softWrap=false)
+                        item {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .45f))
+                            ) {
+                                Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                    Text("My Cash Advances",fontSize = 18.sp,fontWeight = FontWeight.Bold)
+                                    Text("Personal money used to pay stores. Reimbursement is separate from earnings and GCash cashout.",fontSize = 14.sp,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                                    FinanceValueRow("Pending receipt / Finance review",peso(f.cashAdvances.pendingCents/100.0),AyooOrange)
+                                    FinanceValueRow("Approved, awaiting payout",peso(f.cashAdvances.approvedCents/100.0),AyooPinkDeep)
+                                    FinanceValueRow("Recovered from customer COD",peso(f.cashAdvances.codOffsetCents/100.0),AyooGreen)
+                                    FinanceValueRow("AYOO reimbursements paid",peso(f.cashAdvances.reimbursedCents/100.0),AyooGreen)
+                                    Text("Cash retained from COD and cash advance reimbursements do not increase withdrawable earnings.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    if(f.cashAdvances.claims.isNotEmpty()) {
+                                        HorizontalDivider(color=MaterialTheme.colorScheme.outline.copy(alpha=.3f))
+                                        f.cashAdvances.claims.take(5).forEach { claim ->
+                                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically) {
+                                                Text("Order #${claim.orderId}",modifier=Modifier.weight(1f),color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize = 14.sp)
+                                                Text(claim.status.replace('_',' ').replaceFirstChar{it.uppercase()},fontSize = 14.sp,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1)
+                                                Text(peso(claim.amountCents/100.0),fontSize = 14.sp,fontWeight=FontWeight.Bold,maxLines=1,softWrap=false)
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
-                    }
-                    item {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FinanceMetricCard("Week non-COD", peso(s.weekWithdrawableEarnings), Modifier.weight(1f))
-                            FinanceMetricCard("Month non-COD", peso(s.monthWithdrawableEarnings), Modifier.weight(1f))
-                            FinanceMetricCard("Verified cashout", peso(s.payoutAvailable), Modifier.weight(1f))
-                        }
-                    }
-                    item {
-                        val savedGcash = listOfNotNull(
-                            f.gcashName?.takeIf { it.isNotBlank() },
-                            f.gcashNumber?.takeIf { it.isNotBlank() }
-                        ).joinToString(" • ")
-                        Surface(color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .55f))) {
-                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                                Text("Cashout to GCash", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                                Text("Available ${peso(s.payoutAvailable)} • Minimum ${peso(s.minimumPayout)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-                                if (s.settlementPayoutMode) Text("TEST accounting earnings: ${peso(s.accountingEligibleEarnings)}. These are not yet cash-backed or available to withdraw.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-                                Text(
-                                    if (savedGcash.isBlank()) "Save your GCash details in Account first."
-                                    else "Destination: $savedGcash",
-                                    color = if (savedGcash.isBlank()) MaterialTheme.colorScheme.error else AyooGreen,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                OutlinedTextField(payoutAmount, { payoutAmount = it.filter { ch -> ch.isDigit() || ch == '.' }; error = null }, label = { Text("Cashout amount") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth(), colors = ayooOutlinedTextFieldColors())
-                                OutlinedTextField(payoutNote, { payoutNote = it.take(300) }, label = { Text("Note (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth(), colors = ayooOutlinedTextFieldColors())
-                                Button(
-                                    onClick = {
-                                        val amount = payoutAmount.toDoubleOrNull()
-                                        when {
-                                            amount == null || amount < s.minimumPayout -> error = "Enter a cashout amount of at least ${peso(s.minimumPayout)}."
-                                            amount > s.payoutAvailable -> error = "Amount is higher than your available earnings."
-                                            savedGcash.isBlank() -> error = "Save your GCash account in Account first."
-                                            else -> {
-                                                payoutSubmitting = true
-                                                scope.launch {
-                                                    try {
-                                                        RiderApiClient.submitPayout(session.token!!, amount, payoutNote)
-                                                        payoutAmount = ""; payoutNote = ""; success = "Cashout request sent to your saved GCash account."; load()
-                                                    } catch (e: Exception) { error = e.message ?: "Unable to request cashout." }
-                                                    finally { payoutSubmitting = false }
-                                                }
-                                            }
-                                        }
-                                    },
-                                    enabled = !payoutSubmitting && s.payoutAvailable >= s.minimumPayout && savedGcash.isNotBlank(),
-                                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = AyooPinkDeep)
-                                ) { Text(if (payoutSubmitting) "Submitting…" else "Withdraw to GCash", fontWeight = FontWeight.Bold) }
-                                WalletLaunchButton(session.token, "Secure cashout")
+                        item {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FinanceMetricCard("Week non-COD", peso(s.weekWithdrawableEarnings), Modifier.weight(1f))
+                                FinanceMetricCard("Month non-COD", peso(s.monthWithdrawableEarnings), Modifier.weight(1f))
                             }
                         }
                     }
-                }
-                FinanceSection.BALANCE -> {
-                    item {
-                        Surface(color = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurfaceVariant, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, AyooGreen.copy(alpha = .35f))) {
-                            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                                Text("Available COD capacity", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(peso(s.availableCodCapacity), fontSize = 40.sp, fontWeight = FontWeight.Bold, color = AyooGreen)
-                                if (!s.codCreditAllocation) FinanceValueRow("Funded COD reserve", peso(s.fundedCodReserve))
-                                if (s.codReserveGap > 0) FinanceValueRow("Reserve still to refill", peso(s.codReserveGap), AyooOrange)
-                                FinanceValueRow("COD limit", peso(s.codLimit))
-                                FinanceValueRow("Used COD capacity", peso(s.activeCodExposure))
-                                FinanceValueRow("Reserved for active deliveries", peso(s.reservedCodExposure))
-                                FinanceValueRow("Collected cash to return", peso(s.cashOnHand))
-                                FinanceValueRow("COD earnings retained / applied", peso(s.totalEarningsAppliedToCod), AyooGreen)
-                                if (s.legacyUnreconciledCod > 0) FinanceValueRow("Unreconciled previous COD", peso(s.legacyUnreconciledCod), AyooOrange)
-                                if (s.codRestricted) Text(s.codRestrictionReason ?: "COD is restricted pending admin review.", color = MaterialTheme.colorScheme.error, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Text("Accept COD jobs only within your available balance.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                            }
-                        }
-                    }
-                    if (s.codCreditAllocation) item {
-                        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text("Pay COD Balance", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                                FinanceValueRow("Payable collected COD", peso(s.requestableRemittance))
-                                if (s.codPending > 0) FinanceValueRow("Awaiting receipt confirmation", peso(s.codPending))
-                                Text("Pay the full balance or enter a smaller amount. Capacity returns only after PayMongo confirms the payment.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-                                Button(onClick = { codPaymentAmount = String.format(Locale.US,"%.2f",s.requestableRemittance);codRequestKey=UUID.randomUUID().toString().replace("-","");topupDialogVisible = true }, enabled = !topupSubmitting && s.requestableRemittance >= 20.0, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = AyooPinkDeep)) {
-                                    Text(if (s.requestableRemittance > 0) "Pay COD Balance" else "COD balance is paid", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    FinanceSection.BALANCE -> {
+                        item {
+                            Surface(color = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurfaceVariant, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, AyooGreen.copy(alpha = .35f))) {
+                                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                    Text("Available COD capacity", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(peso(s.availableCodCapacity), fontSize = 40.sp, fontWeight = FontWeight.Bold, color = AyooGreen)
+                                    if (!s.codCreditAllocation) FinanceValueRow("Funded COD reserve", peso(s.fundedCodReserve))
+                                    if (s.codReserveGap > 0) FinanceValueRow("Reserve still to refill", peso(s.codReserveGap), AyooOrange)
+                                    FinanceValueRow("COD limit", peso(s.codLimit))
+                                    FinanceValueRow("Used COD capacity", peso(s.activeCodExposure))
+                                    FinanceValueRow("Reserved for active deliveries", peso(s.reservedCodExposure))
+                                    FinanceValueRow("Collected cash to return", peso(s.cashOnHand))
+                                    FinanceValueRow("COD earnings retained / applied", peso(s.totalEarningsAppliedToCod), AyooGreen)
+                                    if (s.legacyUnreconciledCod > 0) FinanceValueRow("Unreconciled previous COD", peso(s.legacyUnreconciledCod), AyooOrange)
+                                    if (s.codRestricted) Text(s.codRestrictionReason ?: "COD is restricted pending admin review.", color = MaterialTheme.colorScheme.error, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                    Text("Accept COD jobs only within your available balance.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                                 }
-                                if (s.requestableRemittance in 0.01..19.99) Text("PayMongo minimum is ₱20. This small balance will remain visible until it can be combined with another COD payment or settled through AYOO support.", color = AyooOrange, fontSize = 14.sp)
                             }
                         }
-                    } else item {
-                        Surface(color = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurfaceVariant, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, AyooOrange.copy(alpha = .4f))) {
-                            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                                Text("Top up COD allocation", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(peso(s.codReserveGap), fontSize = 38.sp, fontWeight = FontWeight.Bold, color = AyooTheme.colors.warning)
-                                Text("Exact amount needed to restore your ${peso(s.codLimit)} COD allocation.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                                FinanceValueRow("COD cash on hand", peso(s.cashOnHand))
-                                Text("Collected ${peso(s.codCollected)} • Remitted ${peso(s.codRemitted)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-                                if (s.codPending > 0) Text("Pending confirmation: ${peso(s.codPending)}", color = AyooOrange, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                Button(
-                                    onClick = { topupDialogVisible = true },
-                                    enabled = !topupSubmitting && s.codReserveGap > 0,
-                                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-                                ) { Text(if (s.codReserveGap > 0) "Top up ${peso(s.codReserveGap)}" else "COD allocation is full", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+                        if (s.codCreditAllocation) item {
+                            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("Pay COD Balance", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                    FinanceValueRow("Payable collected COD", peso(s.requestableRemittance))
+                                    if (s.codPending > 0) FinanceValueRow("Awaiting receipt confirmation", peso(s.codPending))
+                                    Text("Pay the full balance or enter a smaller amount. Capacity returns only after PayMongo confirms the payment.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                                    Button(onClick = { codPaymentAmount = String.format(Locale.US,"%.2f",s.requestableRemittance);codRequestKey=UUID.randomUUID().toString().replace("-","");topupDialogVisible = true }, enabled = !topupSubmitting && s.requestableRemittance >= 20.0, modifier = Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = AyooPinkDeep)) {
+                                        Text(if (s.requestableRemittance > 0) "Pay COD Balance" else "COD balance is paid", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                    if (s.requestableRemittance in 0.01..19.99) Text("PayMongo minimum is ₱20. This small balance will remain visible until it can be combined with another COD payment or settled through AYOO support.", color = AyooOrange, fontSize = 14.sp)
+                                }
                             }
-                        }
-                    }
-                }
-                FinanceSection.PERFORMANCE -> {
-                    item { FinanceHeroCard("Completed deliveries", s.totalDeliveries.toString(), "All completed AYOO jobs", AyooPinkDeep, "✓") }
-                    item {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FinanceMetricCard("Rider rating", "★ ${String.format(Locale.US, "%.1f", s.riderRating)}", Modifier.weight(1f))
-                            FinanceMetricCard("Customer ratings", s.ratingCount.toString(), Modifier.weight(1f))
-                        }
-                    }
-                    item {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FinanceMetricCard("Acceptance", String.format(Locale.US, "%.1f%%", s.acceptanceRate), Modifier.weight(1f))
-                            FinanceMetricCard("Accepted", s.acceptedJobs.toString(), Modifier.weight(1f))
-                        }
-                    }
-                    item {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FinanceMetricCard("Skipped", s.declinedJobs.toString(), Modifier.weight(1f))
-                            FinanceMetricCard("Released", s.cancelledJobs.toString(), Modifier.weight(1f))
-                        }
-                    }
-                    item {
-                        Surface(color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp,MaterialTheme.colorScheme.outline.copy(alpha=.55f))) {
-                            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("Performance insights", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                Text("Complete accepted jobs safely and on time to keep your acceptance and completion records strong.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                        } else item {
+                            Surface(color = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurfaceVariant, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, AyooOrange.copy(alpha = .4f))) {
+                                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                    Text("Top up COD allocation", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(peso(s.codReserveGap), fontSize = 38.sp, fontWeight = FontWeight.Bold, color = AyooTheme.colors.warning)
+                                    Text("Exact amount needed to restore your ${peso(s.codLimit)} COD allocation.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                                    FinanceValueRow("COD cash on hand", peso(s.cashOnHand))
+                                    Text("Collected ${peso(s.codCollected)} • Remitted ${peso(s.codRemitted)}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                                    if (s.codPending > 0) Text("Pending confirmation: ${peso(s.codPending)}", color = AyooOrange, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                    Button(
+                                        onClick = { topupDialogVisible = true },
+                                        enabled = !topupSubmitting && s.codReserveGap > 0,
+                                        modifier = Modifier.fillMaxWidth().height(50.dp),
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                                    ) { Text(if (s.codReserveGap > 0) "Top up ${peso(s.codReserveGap)}" else "COD allocation is full", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+                                }
                             }
                         }
                     }
-                }
-                FinanceSection.RECENT -> {
-                    item {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("all" to "All", "wallet" to "Wallet", "cod" to "COD").forEach { (key, label) ->
-                                val selected = recentFilter == key
-                                Surface(
-                                    modifier = Modifier.weight(1f).clickable { recentFilter = key },
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = if (selected) AyooPinkDeep else MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(1.dp, if (selected) AyooPinkDeep else AyooOutline)
-                                ) { Text(label, Modifier.padding(vertical = 11.dp), textAlign = TextAlign.Center, color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+                    FinanceSection.PERFORMANCE -> {
+                        item { FinanceHeroCard("Completed deliveries", s.totalDeliveries.toString(), "All completed AYOO jobs") }
+                        item {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FinanceMetricCard("Rider rating", "★ ${String.format(Locale.US, "%.1f", s.riderRating)}", Modifier.weight(1f))
+                                FinanceMetricCard("Customer ratings", s.ratingCount.toString(), Modifier.weight(1f))
+                            }
+                        }
+                        item {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FinanceMetricCard("Acceptance", String.format(Locale.US, "%.1f%%", s.acceptanceRate), Modifier.weight(1f))
+                                FinanceMetricCard("Accepted", s.acceptedJobs.toString(), Modifier.weight(1f))
+                            }
+                        }
+                        item {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FinanceMetricCard("Skipped", s.declinedJobs.toString(), Modifier.weight(1f))
+                                FinanceMetricCard("Released", s.cancelledJobs.toString(), Modifier.weight(1f))
                             }
                         }
                     }
-                    val shown = f.deliveries.filter {
-                        recentFilter == "all" || (recentFilter == "cod" && it.paymentMethod.equals("cod", true)) || (recentFilter == "wallet" && !it.paymentMethod.equals("cod", true))
-                    }
-                    if (shown.isEmpty()) item { EmptyCard("No matching completed deliveries yet.") }
-                    items(shown, key = { "delivery-${it.orderNo}" }) { delivery -> FinanceDeliveryRow(delivery) }
-                    if (f.payouts.isNotEmpty()) {
-                        item { Text("Cashout history", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
-                        items(f.payouts, key = { "payout-${it.id}" }) { payout ->
-                            FinanceHistoryRow("GCash cashout", payout.requestedAt, peso(payout.amount), payout.status)
+                    FinanceSection.RECENT -> {
+                        item {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("all" to "All", "wallet" to "Wallet", "cod" to "COD").forEach { (key, label) ->
+                                    val selected = recentFilter == key
+                                    Surface(
+                                        modifier = Modifier.weight(1f).clickable { recentFilter = key },
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (selected) AyooPinkDeep else MaterialTheme.colorScheme.surface,
+                                        border = BorderStroke(1.dp, if (selected) AyooPinkDeep else AyooOutline)
+                                    ) { Text(label, Modifier.padding(vertical = 11.dp), textAlign = TextAlign.Center, color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+                                }
+                            }
                         }
-                    }
-                    if (f.remittances.isNotEmpty()) {
-                        item { Text("COD remittance history", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
-                        items(f.remittances, key = { "remittance-${it.id}" }) { remittance ->
-                            FinanceHistoryRow("Remittance #${remittance.id}", remittance.submittedAt, peso(remittance.amount), remittance.status)
+                        val shown = f.deliveries.filter {
+                            recentFilter == "all" || (recentFilter == "cod" && it.paymentMethod.equals("cod", true)) || (recentFilter == "wallet" && !it.paymentMethod.equals("cod", true))
+                        }
+                        if (shown.isEmpty()) item { EmptyCard("No matching completed deliveries yet.") }
+                        items(shown, key = { "delivery-${it.orderNo}" }) { delivery -> FinanceDeliveryRow(delivery) }
+                        if (f.payouts.isNotEmpty()) {
+                            item { Text("Cashout history", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+                            items(f.payouts, key = { "payout-${it.id}" }) { payout ->
+                                FinanceHistoryRow("GCash cashout", payout.requestedAt, peso(payout.amount), payout.status)
+                            }
+                        }
+                        if (f.remittances.isNotEmpty()) {
+                            item { Text("COD remittance history", fontSize = 18.sp, fontWeight = FontWeight.Bold) }
+                            items(f.remittances, key = { "remittance-${it.id}" }) { remittance ->
+                                FinanceHistoryRow("Remittance #${remittance.id}", remittance.submittedAt, peso(remittance.amount), remittance.status)
+                            }
                         }
                     }
                 }
             }
+            item { Spacer(Modifier.height(14.dp)) }
         }
-        item { Spacer(Modifier.height(14.dp)) }
+
     }
 
     if (topupDialogVisible && data != null) {
@@ -2401,35 +2493,22 @@ private fun EarningsScreen(session: RiderSessionManager, refreshTick: Int) {
 
 @Composable
 private fun FinanceSectionTabs(selected: FinanceSection, onSelected: (FinanceSection) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    TabRow(selectedTabIndex = selected.ordinal, containerColor = MaterialTheme.colorScheme.surface) {
         FinanceSection.entries.forEach { item ->
-            val active = item == selected
-            Surface(
-                modifier = Modifier.weight(1f).clickable { onSelected(item) },
-                color = if (active) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant,
-                shape = RoundedCornerShape(15.dp),
-                border = BorderStroke(1.dp, if (active) AyooPink.copy(alpha = .45f) else Color.Transparent)
-            ) {
-                Column(Modifier.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(item.symbol, color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                    Text(item.label, color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                    Box(Modifier.fillMaxWidth(.55f).height(2.dp).background(if (active) AyooPink else Color.Transparent))
-                }
-            }
+            Tab(selected = item == selected, onClick = { onSelected(item) },
+                text = { Text(item.label) }, selectedContentColor = AyooTheme.colors.navigationActive,
+                unselectedContentColor = AyooTheme.colors.navigationInactive)
         }
     }
 }
 
 @Composable
-private fun FinanceHeroCard(title: String, value: String, subtitle: String, accent: Color, symbol: String = "₱") {
-    Surface(color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .55f))) {
-        Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Surface(Modifier.size(58.dp), shape = CircleShape, color = accent.copy(alpha = .12f)) { Box(contentAlignment = Alignment.Center) { Text(symbol, color = accent, fontSize = 25.sp, fontWeight = FontWeight.Bold) } }
-            Column(Modifier.weight(1f)) {
-                Text(title, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
-                Text(value, color = accent, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-                Text(subtitle, color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp)
-            }
+private fun FinanceHeroCard(title: String, value: String, subtitle: String) {
+    RiderSectionCard {
+        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            Text(value, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+            Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -2438,8 +2517,8 @@ private fun FinanceHeroCard(title: String, value: String, subtitle: String, acce
 private fun FinanceMetricCard(title: String, value: String, modifier: Modifier = Modifier) {
     Surface(modifier, color = MaterialTheme.colorScheme.surface, contentColor = MaterialTheme.colorScheme.onSurface, shape = RoundedCornerShape(12.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .55f))) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 13.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, maxLines = 1)
-            Text(value, color = MaterialTheme.colorScheme.onSurface, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(title, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+            Text(value, color = MaterialTheme.colorScheme.onSurface, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -2751,11 +2830,18 @@ private fun LegacyEarningsScreen(session: RiderSessionManager, refreshTick: Int)
 @Composable
 private fun RiderAccountScreen(
     session: RiderSessionManager,
-    onProfileChanged: () -> Unit,
+    page: RiderAccountPage,
+    onPageChanged: (RiderAccountPage) -> Unit,
+    onOpenNotifications: () -> Unit,
     themeMode: AyooThemeMode,
     onThemeModeChanged: (AyooThemeMode) -> Unit,
     autoAcceptEnabled: Boolean,
     onAutoAcceptChanged: (Boolean) -> Unit,
+    bookingTypes: RiderBookingTypes?,
+    bookingPreferencesSaving: Boolean,
+    onBookingTypeChanged: (RiderBookingType, Boolean) -> Unit,
+    expressEnabled: Boolean?,
+    onExpressStatusChanged: (Boolean?) -> Unit,
     defaultNavigation: String,
     onDefaultNavigationChanged: (String) -> Unit,
     onLoggedOut: () -> Unit
@@ -2772,22 +2858,6 @@ private fun RiderAccountScreen(
     var ratingCount by remember { mutableStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
-    var showSettings by remember { mutableStateOf(false) }
-    BackHandler(showSettings) { showSettings = false }
-    if (showSettings) {
-        RiderSettingsScreen(
-            expressToken = session.token,
-            themeMode = themeMode,
-            onThemeModeChanged = onThemeModeChanged,
-            autoAcceptEnabled = autoAcceptEnabled,
-            onAutoAcceptChanged = onAutoAcceptChanged,
-            defaultNavigation = defaultNavigation,
-            onDefaultNavigationChanged = onDefaultNavigationChanged,
-            onBack = { showSettings = false }
-        )
-        return
-    }
-
     LaunchedEffect(Unit) {
         try {
             val profile = RiderApiClient.loadProfile(session.token!!)
@@ -2807,149 +2877,185 @@ private fun RiderAccountScreen(
         }
     }
 
+    if (page == RiderAccountPage.SETTINGS) {
+        RiderSettingsScreen(themeMode, onThemeModeChanged, autoAcceptEnabled, onAutoAcceptChanged,
+            bookingTypes, bookingPreferencesSaving, onBookingTypeChanged, session.token,
+            expressEnabled, onExpressStatusChanged, onManageVehicles = { onPageChanged(RiderAccountPage.VEHICLES) },
+            defaultNavigation, onDefaultNavigationChanged)
+        return
+    }
+
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        item {
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                AyooProfilePhoto(profilePhoto, 76.dp)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(name.ifBlank { "AYOO Rider" }, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                    Text(email.ifBlank { "No email" }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-                    Text(phone.ifBlank { "No cellphone" }, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-                    Text("★ ${String.format(Locale.US, "%.1f", riderRating)}  •  $ratingCount customer ratings", color = MaterialTheme.colorScheme.primary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-            OutlinedButton(onClick = { showSettings = true }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                Icon(painterResource(R.drawable.ic_ayoo_settings), contentDescription = null, modifier = Modifier.size(20.dp))
-                Text("Settings", modifier = Modifier.padding(start = 8.dp))
-            }
-        }
-        if (loading) item { CenterLoading() }
-        error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
-        item {
-            Card(shape = RoundedCornerShape(10.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FinanceValueRow("Full name", name.ifBlank { "—" })
-                    FinanceValueRow("Email", email.ifBlank { "—" })
-                    FinanceValueRow("Cellphone", phone.ifBlank { "—" })
-                    FinanceValueRow("Vehicle", vehicleType.ifBlank { "—" })
-                    FinanceValueRow("Plate number", vehiclePlate.ifBlank { "—" })
-                    Text("Shopping device approval", style = MaterialTheme.typography.titleSmall)
-                    Text("Share this code with AYOO Admin for device approval.", style = MaterialTheme.typography.bodySmall)
-                    OutlinedButton(onClick = {
-                        val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("AYOO shopping device approval", securePabiliDevice(context)))
-                    }) { Text("Copy device code") }
-                }
-            }
-        }
-        item {
-            OutlinedButton(
-                onClick = {
-                    scope.launch {
-                        try { session.token?.let { RiderApiClient.logout(it) } } catch (_: Exception) { } finally {
-                            RiderPush.unregister(context);session.clear()
-                            onLoggedOut()
+        when (page) {
+            RiderAccountPage.OVERVIEW -> {
+                item {
+                    RiderSectionCard {
+                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            AyooProfilePhoto(profilePhoto, 56.dp)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(name.ifBlank { "AYOO Rider" }, style = MaterialTheme.typography.titleLarge)
+                                if (!loading) Text("★ ${String.format(Locale.US, "%.1f", riderRating)} · $ratingCount ratings",
+                                    color = AyooTheme.colors.navigationActive, style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                     }
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Log out") }
+                }
+                if (loading) item { CenterLoading() }
+                error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
+                item {
+                    RiderAccountGroup("My account") {
+                        RiderAccountRow("Personal information", Icons.Filled.Person) { onPageChanged(RiderAccountPage.PROFILE) }
+                        HorizontalDivider(color = AyooTheme.colors.divider)
+                        RiderAccountRow("Vehicles & Express", Icons.Filled.Build) { onPageChanged(RiderAccountPage.VEHICLES) }
+                        HorizontalDivider(color = AyooTheme.colors.divider)
+                        RiderAccountRow("Shopping device approval", Icons.Filled.Lock) { onPageChanged(RiderAccountPage.DEVICE) }
+                    }
+                }
+                item {
+                    RiderAccountGroup("Preferences") {
+                        RiderAccountRow("Settings", Icons.Filled.SettingsIcon, "Appearance, bookings and navigation") { onPageChanged(RiderAccountPage.SETTINGS) }
+                        HorizontalDivider(color = AyooTheme.colors.divider)
+                        RiderAccountRow("Notifications", Icons.Filled.Notifications, onClick = onOpenNotifications)
+                    }
+                }
+                item {
+                    TextButton(onClick = {
+                        scope.launch {
+                            try { session.token?.let { RiderApiClient.logout(it) } } catch (_: Exception) { } finally {
+                                RiderPush.unregister(context);session.clear()
+                                onLoggedOut()
+                            }
+                        }
+                    }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text("Log out", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+            RiderAccountPage.PROFILE -> {
+                if (loading) item { CenterLoading() }
+                error?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
+                item {
+                    RiderSectionCard {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            AyooProfilePhoto(profilePhoto, 64.dp)
+                            RiderAccountDetail("Full name", name.ifBlank { "—" })
+                            HorizontalDivider(color = AyooTheme.colors.divider)
+                            RiderAccountDetail("Email", email.ifBlank { "—" })
+                            HorizontalDivider(color = AyooTheme.colors.divider)
+                            RiderAccountDetail("Cellphone", phone.ifBlank { "—" })
+                        }
+                    }
+                }
+            }
+            RiderAccountPage.VEHICLES -> {
+                item {
+                    RiderSectionCard {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            RiderAccountDetail("Vehicle", vehicleType.ifBlank { "—" })
+                            HorizontalDivider(color = AyooTheme.colors.divider)
+                            RiderAccountDetail("Plate number", vehiclePlate.ifBlank { "—" })
+                        }
+                    }
+                }
+                session.token?.let { token -> item { RiderExpressSettings(token, onExpressStatusChanged) } }
+            }
+            RiderAccountPage.DEVICE -> item {
+                RiderSectionCard {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Share this code with AYOO Admin for device approval.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Button(onClick = {
+                            val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("AYOO shopping device approval", securePabiliDevice(context)))
+                            Toast.makeText(context, "Device code copied", Toast.LENGTH_SHORT).show()
+                        }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = MaterialTheme.shapes.medium) { Text("Copy device code") }
+                    }
+                }
+            }
+            RiderAccountPage.SETTINGS -> Unit
         }
-        item { Spacer(Modifier.height(16.dp)) }
     }
 }
 
 @Composable
 private fun RiderSettingsScreen(
-    expressToken: String?,
     themeMode: AyooThemeMode,
     onThemeModeChanged: (AyooThemeMode) -> Unit,
     autoAcceptEnabled: Boolean,
     onAutoAcceptChanged: (Boolean) -> Unit,
+    bookingTypes: RiderBookingTypes?,
+    bookingPreferencesSaving: Boolean,
+    onBookingTypeChanged: (RiderBookingType, Boolean) -> Unit,
+    token: String?,
+    expressEnabled: Boolean?,
+    onExpressStatusChanged: (Boolean?) -> Unit,
+    onManageVehicles: () -> Unit,
     defaultNavigation: String,
-    onDefaultNavigationChanged: (String) -> Unit,
-    onBack: () -> Unit
+    onDefaultNavigationChanged: (String) -> Unit
 ) {
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onBack) { Text("‹ Back", fontSize = 17.sp) }
-                Text("Settings", fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
-            }
-        }
-        item {
-            Card(shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Appearance", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                    Text("Choose your display mode.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+            RiderAccountGroup("Appearance") {
+                Column(Modifier.selectableGroup()) {
                     listOf(
                         AyooThemeMode.LIGHT to "Light",
                         AyooThemeMode.DARK to "Dark",
                         AyooThemeMode.SYSTEM to "System Default"
                     ).forEach { option ->
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onThemeModeChanged(option.first) }.padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = themeMode == option.first,
-                                onClick = { onThemeModeChanged(option.first) },
-                                colors = RadioButtonDefaults.colors(selectedColor = AyooTheme.colors.switchChecked)
-                            )
-                            Text(option.second, modifier = Modifier.padding(start = 8.dp), fontWeight = if (themeMode == option.first) FontWeight.Bold else FontWeight.Normal)
-                        }
+                        RiderPreferenceChoice(option.second, themeMode == option.first) { onThemeModeChanged(option.first) }
                     }
                 }
             }
         }
         item {
-            Card(shape = RoundedCornerShape(12.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-                Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Auto Accept", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                        Text("Accept eligible bookings automatically", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-                    }
-                    Switch(
-                        checked = autoAcceptEnabled,
-                        onCheckedChange = onAutoAcceptChanged,
-                        colors = SwitchDefaults.colors(
-                            checkedTrackColor = AyooTheme.colors.switchChecked,
-                            checkedThumbColor = MaterialTheme.colorScheme.surface
-                        )
-                    )
+            RiderAccountGroup("Bookings") {
+                RiderBookingSwitchRow("Auto Accept", "Automatically accept eligible bookings", autoAcceptEnabled,
+                    enabled = !bookingPreferencesSaving && bookingTypes != null, onChanged = onAutoAcceptChanged)
+                HorizontalDivider(color = AyooTheme.colors.divider)
+                val options = listOf(
+                    Triple(RiderBookingType.FOOD, "Food", "Prepared food pickup"),
+                    Triple(RiderBookingType.MART, "Mart & Stores", "Prepared grocery and retail pickup"),
+                    Triple(RiderBookingType.PHARMACY, "Pharmacy", "Prepared medicine pickup"),
+                    Triple(RiderBookingType.PABILI, "Pabili", "Shop & deliver, including food and groceries")
+                )
+                options.forEach { (type, title, subtitle) ->
+                    RiderBookingSwitchRow(title, subtitle, bookingTypes?.enabled?.contains(type) == true,
+                        enabled = bookingTypes?.supported == true && !bookingPreferencesSaving) { onBookingTypeChanged(type, it) }
+                    HorizontalDivider(color = AyooTheme.colors.divider)
                 }
+                if (token != null) RiderExpressBookingPreference(token, bookingTypes?.supported == true, onExpressStatusChanged, onManageVehicles)
+                if (bookingTypes == null) Text("Loading booking preferences…", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else if (!bookingTypes.supported) Text("Booking preferences are temporarily unavailable.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                else if (bookingTypes.allDisabled && expressEnabled == false) Text("Bookings paused", Modifier.padding(16.dp), color = AyooTheme.colors.warning, fontWeight = FontWeight.SemiBold)
             }
         }
-        if (expressToken != null) item { RiderExpressSettings(expressToken) }
         item {
-            Text("Default map", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-            Text("Choose the app for pickup and delivery navigation.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
-        }
-        items(listOf("ask" to "Ask me each time (Default)", "google" to "Google Maps", "waze" to "Waze")) { option ->
-            Surface(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { onDefaultNavigationChanged(option.first) },
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(
-                        selected = defaultNavigation == option.first,
-                        onClick = { onDefaultNavigationChanged(option.first) },
-                        colors = RadioButtonDefaults.colors(selectedColor = AyooTheme.colors.switchChecked)
-                    )
-                    Text(option.second, fontWeight = if (defaultNavigation == option.first) FontWeight.Bold else FontWeight.Medium, modifier = Modifier.padding(start = 8.dp))
+            RiderAccountGroup("Default map") {
+                Column(Modifier.selectableGroup()) {
+                    listOf("ask" to "Ask me each time", "google" to "Google Maps", "waze" to "Waze").forEach { option ->
+                        RiderPreferenceChoice(option.second, defaultNavigation == option.first) { onDefaultNavigationChanged(option.first) }
+                    }
                 }
             }
         }
-        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+@Composable
+private fun RiderPreferenceChoice(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).selectable(selected, role = Role.RadioButton, onClick = onClick)
+        .padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        RadioButton(selected, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = AyooTheme.colors.switchChecked))
+        Text(label, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
     }
 }
 

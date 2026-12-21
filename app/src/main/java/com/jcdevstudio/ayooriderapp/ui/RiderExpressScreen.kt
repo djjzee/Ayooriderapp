@@ -290,7 +290,7 @@ private fun PartnerVehicleRegistration(token: String, onDismiss: () -> Unit, onS
 }
 
 @Composable
-internal fun RiderExpressSettings(token: String) {
+internal fun RiderExpressSettings(token: String, onStatusChanged: (Boolean?) -> Unit) {
     val scope = rememberCoroutineScope()
     var data by remember(token) { mutableStateOf<JSONObject?>(null) }
     var error by remember(token) { mutableStateOf<String?>(null) }
@@ -299,11 +299,13 @@ internal fun RiderExpressSettings(token: String) {
     LaunchedEffect(token,revision) {
         try {
             data = RiderApiClient.express(token,"profile")
+            onStatusChanged(data?.optJSONObject("profile")?.optInt("opted_in") == 1)
             error = null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             error = e.message
+            onStatusChanged(null)
         } finally {
             busy = false
         }
@@ -355,6 +357,11 @@ internal fun RiderExpressSettings(token: String) {
                 Switch(checked = enabled, enabled = (enabled || selected != null) && !busy,
                     onCheckedChange = { save("opt_in",JSONObject().put("enabled",it).put("vehicle_id", selected ?: 0L)) })
             }
+            if (!enabled && (data?.optLong("selected_vehicle_id") ?: 0L) > 0L) {
+                TextButton(enabled = !busy && data?.optString("online_status") == "offline", onClick = {
+                    save("opt_in", JSONObject().put("enabled", false))
+                }) { Text("Use primary vehicle") }
+            }
             Text("Go offline before switching to another vehicle.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -363,6 +370,59 @@ internal fun RiderExpressSettings(token: String) {
                 TextButton(enabled = !busy, onClick = { revision++ }) { Text("Refresh") }
             }
         }
+    }
+}
+
+@Composable
+internal fun RiderExpressBookingPreference(
+    token: String,
+    preferencesSupported: Boolean,
+    onStatusChanged: (Boolean?) -> Unit,
+    onManageVehicles: () -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var data by remember(token) { mutableStateOf<JSONObject?>(null) }
+    var busy by remember(token) { mutableStateOf(true) }
+    var error by remember(token) { mutableStateOf<String?>(null) }
+    var revision by remember(token) { mutableIntStateOf(0) }
+    LaunchedEffect(token, revision) {
+        busy = true
+        try {
+            data = RiderApiClient.express(token, "profile")
+            onStatusChanged(data?.optJSONObject("profile")?.optInt("opted_in") == 1)
+            error = null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = e.message ?: "Unable to load Express preference."
+            onStatusChanged(null)
+        } finally { busy = false }
+    }
+    val profile = data?.optJSONObject("profile")
+    val checked = profile?.optInt("opted_in") == 1
+    RiderBookingSwitchRow("AYOO Express", "Parcels and documents", checked,
+        enabled = preferencesSupported && !busy && error == null && profile != null) { enabled ->
+        busy = true
+        scope.launch {
+            try {
+                RiderApiClient.express(token, "opt_in", JSONObject().put("enabled", enabled).put("booking_preference", true))
+                revision++
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = e.message ?: "Could not update Express."
+                busy = false
+            }
+        }
+    }
+    if (data != null && profile == null) {
+        TextButton(onClick = onManageVehicles, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Choose an approved vehicle") }
+    } else if ((data?.optLong("selected_vehicle_id") ?: 0L) > 0L) {
+        TextButton(onClick = onManageVehicles, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Manage Express vehicle") }
+    }
+    error?.let {
+        Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
+        TextButton(onClick = { revision++ }, enabled = !busy) { Text("Retry") }
     }
 }
 
@@ -396,7 +456,6 @@ internal fun RiderExpressShortcut(token: String, showActive: Boolean, onOpen: ()
 internal fun RiderExpressJobs(
     token: String,
     showActive: Boolean,
-    onBack: () -> Unit,
     onAccepted: () -> Unit,
     onNavigate: (Double,Double,String) -> Unit
 ) {
@@ -445,8 +504,6 @@ internal fun RiderExpressJobs(
     val active = data?.optJSONObject("active")
     val booking = active?.takeIf { showActive }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        TextButton(onClick = onBack) { Text("‹ Back") }
-        Text(if (showActive) "Express delivery" else "AYOO Express jobs",style = MaterialTheme.typography.headlineSmall)
         (error ?: loadError)?.let { Text(it,color = MaterialTheme.colorScheme.error) }
         if (data == null && loadError == null) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (showActive && booking == null && data != null) Text("No active Express delivery.")

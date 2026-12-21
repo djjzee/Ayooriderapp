@@ -35,7 +35,7 @@ class MainActivity : ComponentActivity() {
                 } else if (preferences.contains("dark_mode")) {
                     if (preferences.getBoolean("dark_mode", false)) AyooThemeMode.DARK else AyooThemeMode.LIGHT
                 } else {
-                    AyooThemeMode.LIGHT
+                    AyooThemeMode.DARK
                 }
                 mutableStateOf(initial)
             }

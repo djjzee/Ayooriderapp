@@ -34,7 +34,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -143,7 +143,8 @@ internal fun RiderMapHomeScreen(
     onOpenJobs: () -> Unit,
     onOpenNotifications: () -> Unit,
     darkMode: Boolean,
-    autoAcceptEnabled: Boolean
+    autoAcceptEnabled: Boolean,
+    bookingsPaused: Boolean
 ) {
     val context = LocalContext.current
     val navigateAddress = rememberRiderAddressNavigation()
@@ -440,12 +441,12 @@ internal fun RiderMapHomeScreen(
                 }
             },
             shape=CircleShape,
-            color=if(headingUpEnabled||guidanceActive)Color(0xFF1A73E8) else Color(0xFF101318),
+            color=if(headingUpEnabled||guidanceActive)AyooTheme.colors.infoSurface else MaterialTheme.colorScheme.surface,
             shadowElevation = 2.dp
         ){
             Box(contentAlignment=Alignment.Center){
-                Icon(painterResource(R.drawable.ayoo_navigation_icon),"Face travel direction",tint=Color.White,modifier=Modifier.size(25.dp))
-                Text("N",modifier=Modifier.align(Alignment.BottomCenter).padding(bottom=2.dp),color=Color.White,fontSize=9.sp,fontWeight=FontWeight.Bold)
+                Icon(painterResource(R.drawable.ayoo_navigation_icon),"Face travel direction",tint=if(headingUpEnabled||guidanceActive) AyooTheme.colors.info else AyooTheme.colors.iconPrimary,modifier=Modifier.size(25.dp))
+                Text("N",modifier=Modifier.align(Alignment.BottomCenter).padding(bottom=2.dp),color=AyooTheme.colors.iconSecondary,fontSize=9.sp,fontWeight=FontWeight.Bold)
             }
         }
 
@@ -464,14 +465,16 @@ internal fun RiderMapHomeScreen(
                     Icon(
                         painter = painterResource(R.drawable.ic_push_notification),
                         contentDescription = "Open Rider notifications",
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = AyooTheme.colors.iconPrimary,
                         modifier = Modifier.size(18.dp)
                     )
                 }
             }
-            RiderMapControl(label = "+") { map?.animateCamera(CameraUpdateFactory.zoomIn()) }
-            RiderMapControl(label = "−") { map?.animateCamera(CameraUpdateFactory.zoomOut()) }
-            RiderMapControl(label = "H",active=demandHeatmapEnabled){
+            RiderMapControl(label = "+", description = "Zoom in") { map?.animateCamera(CameraUpdateFactory.zoomIn()) }
+            RiderMapControl(label = "−", description = "Zoom out") { map?.animateCamera(CameraUpdateFactory.zoomOut()) }
+            RiderMapControl(iconRes = R.drawable.ic_ayoo_heatmap,
+                description = if (demandHeatmapEnabled) "Hide demand heatmap" else "Show demand heatmap",
+                active = demandHeatmapEnabled) {
                 demandHeatmapEnabled=!demandHeatmapEnabled
                 if(demandHeatmapEnabled)scope.launch{runCatching{RiderApiClient.loadDemandHeatmap(session.token!!)}.onSuccess{demandPoints=it}.onFailure{error=it.message?:"Unable to load booking heatmap."}}
                 else demandPoints=emptyList()
@@ -496,7 +499,7 @@ internal fun RiderMapHomeScreen(
                     Icon(
                         painter = painterResource(R.drawable.ayoo_navigation_icon),
                         contentDescription = "Recenter rider",
-                        tint = Color(0xFF1A73E8),
+                        tint = AyooTheme.colors.info,
                         modifier = Modifier.size(19.dp).rotate(if (guidanceActive) 0f else ((locationSync.bearingDegrees ?: 0f) - (map?.cameraPosition?.bearing?.toFloat() ?: 0f)))
                     )
                 }
@@ -505,26 +508,27 @@ internal fun RiderMapHomeScreen(
 
         queuedDispatchBooking?.takeIf{!guidanceActive}?.let { queued ->
             Surface(
-                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(14.dp).fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp), color = RiderPurple, shadowElevation = 2.dp
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(horizontal = 68.dp, vertical = 12.dp).fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 2.dp
             ) {
                 Column(Modifier.padding(14.dp)) {
-                    Text("NEXT DELIVERY · ${queued.serviceLabel.uppercase()}", color = MaterialTheme.colorScheme.onSecondary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text(queued.pickupName, color = MaterialTheme.colorScheme.onSecondary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    Text("${queued.referenceNo} · Queued until the current delivery is completed", color = MaterialTheme.colorScheme.onSecondary.copy(alpha=.86f), fontSize = 14.sp)
+                    Text("Next · ${queued.serviceLabel}", color = AyooTheme.colors.navigationActive, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Text(queued.pickupName, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("${queued.referenceNo} · After current delivery", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                 }
             }
         }
 
         val sheetHeight by animateDpAsState(
-            if (guidanceActive) 0.dp else if (sheetExpanded) minOf(maxHeight * 0.76f, if (sharedTrip != null) 540.dp else 320.dp) else 114.dp,
+            if (guidanceActive) 0.dp else if (sheetExpanded) minOf(maxHeight * 0.76f, if (sharedTrip != null) 540.dp else 280.dp) else 114.dp,
             label = "rider-sheet"
         )
         Surface(
             modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .then(
-                    if (activeOrder != null && !guidanceActive)
+                        if (activeOrder != null && !guidanceActive)
                         Modifier.wrapContentHeight().heightIn(max = maxHeight * 0.80f)
+                    else if (!sheetExpanded && !guidanceActive) Modifier.wrapContentHeight()
                     else Modifier.height(sheetHeight)
                 )
                 .onSizeChanged { if (sheetHeightPx != it.height) sheetHeightPx = it.height }
@@ -544,8 +548,9 @@ internal fun RiderMapHomeScreen(
         ) {
             Column(
                 Modifier.fillMaxWidth()
-                    .then(if (activeOrder != null && !guidanceActive) Modifier.wrapContentHeight() else Modifier.fillMaxSize())
-                    .padding(horizontal = 18.dp)
+                    .then(if (!guidanceActive && (activeOrder != null || !sheetExpanded)) Modifier.wrapContentHeight() else Modifier.fillMaxSize())
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = if (!sheetExpanded && activeOrder == null) 12.dp else 0.dp)
             ) {
                 Box(Modifier.fillMaxWidth().height(24.dp).clickable { sheetExpanded = !sheetExpanded }, contentAlignment = Alignment.Center) {
                     Box(Modifier.size(width = 45.dp, height = 5.dp).clip(CircleShape).background(MaterialTheme.colorScheme.outline))
@@ -555,9 +560,9 @@ internal fun RiderMapHomeScreen(
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                                 Box(Modifier.size(9.dp).clip(CircleShape).background(if (isOnline) RiderGreen else MaterialTheme.colorScheme.outline))
-                                Text(if (isOnline) "You're online" else "You're offline", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                                Text(if (isOnline) "Online" else "Offline", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                             }
-                            Text(if (isOnline) "Ready for bookings" else "Not receiving jobs", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                            if (!sheetExpanded) Text(if (!isOnline) "Not receiving jobs" else if (bookingsPaused) "Bookings paused" else "Ready for bookings", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                         }
                         Button(onClick = { toggleOnlineStatus() }, enabled = !actionLoading,
                             modifier = Modifier.heightIn(min = 52.dp), shape = RoundedCornerShape(10.dp),
@@ -632,7 +637,7 @@ internal fun RiderMapHomeScreen(
                                 }
                             }
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            Text(if (!isOnline) "Go online to receive jobs." else if (availableOrders.isEmpty()) availabilityMessage ?: "Waiting for nearby jobs." else "${availableOrders.size} ready jobs nearby", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
+                            Text(if (!isOnline) "Go online to receive jobs." else if (bookingsPaused) "Bookings paused. Enable a service in Settings." else if (availableOrders.isEmpty()) availabilityMessage ?: "Waiting for nearby jobs." else "${availableOrders.size} ready jobs nearby", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
                             OutlinedButton(onClick = onOpenJobs, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(10.dp)) {
                                 Text("View jobs", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                             }
@@ -897,29 +902,27 @@ private fun RiderPowerIcon(color: Color) {
 
 @Composable
 private fun RiderMapControl(
-    label: String,
+    label: String? = null,
+    description: String,
     active: Boolean = false,
-    wide: Boolean = false,
+    @DrawableRes iconRes: Int? = null,
     onClick: () -> Unit
 ) {
     Surface(
         modifier = Modifier
-            .then(if (wide) Modifier.width(70.dp) else Modifier.size(48.dp))
-            .height(48.dp)
-            .clickable(onClick = onClick),
-        shape = if (wide) RoundedCornerShape(12.dp) else CircleShape,
+            .size(48.dp)
+            .clickable(onClickLabel = description, onClick = onClick),
+        shape = CircleShape,
         color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-        shadowElevation = 3.dp
+        shadowElevation = 1.dp
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Text(
-                label,
-                color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold,
-                fontSize = if (wide) 14.sp else 20.sp,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
+            val foreground = if (active) MaterialTheme.colorScheme.onPrimary else AyooTheme.colors.iconPrimary
+            if (iconRes != null) {
+                Icon(painterResource(iconRes), contentDescription = description, tint = foreground, modifier = Modifier.size(24.dp))
+            } else if (label != null) {
+                Text(label, color = foreground, fontWeight = FontWeight.Bold, fontSize = 20.sp, textAlign = TextAlign.Center)
+            }
         }
     }
 }

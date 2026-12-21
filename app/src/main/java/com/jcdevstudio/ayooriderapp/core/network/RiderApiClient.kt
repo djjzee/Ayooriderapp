@@ -93,8 +93,26 @@ data class RiderDispatchState(
     val autoAcceptEnabled: Boolean,
     val offer: RiderDispatchOffer?,
     val queuedBooking: RiderDispatchBooking?,
-    val latestAssignmentId: Long?
+    val latestAssignmentId: Long?,
+    val bookingTypes: RiderBookingTypes
 )
+
+enum class RiderBookingType(val apiKey: String) {
+    FOOD("food"), MART("mart"), PHARMACY("pharmacy"), PABILI("pabili")
+}
+
+data class RiderBookingTypes(val supported: Boolean, val enabled: Set<RiderBookingType>) {
+    val allDisabled: Boolean get() = supported && enabled.isEmpty()
+}
+
+data class RiderBookingPreferences(val autoAcceptEnabled: Boolean, val bookingTypes: RiderBookingTypes)
+
+internal fun parseRiderBookingTypes(data: JSONObject): RiderBookingTypes {
+    val values = data.optJSONObject("booking_types")
+    val supported = data.optBoolean("booking_types_supported") && values != null &&
+        RiderBookingType.entries.all { values.has(it.apiKey) }
+    return RiderBookingTypes(supported, RiderBookingType.entries.filter { values?.optBoolean(it.apiKey, true) != false }.toSet())
+}
 
 data class RiderIdentityChallenge(
     val challengeId: String?,
@@ -586,7 +604,8 @@ object RiderApiClient {
             queuedBooking = queuedJson?.optJSONObject("booking")?.let { booking ->
                 parseDispatchBooking(booking, queuedJson.optInt("pickup_eta_seconds").takeIf { queuedJson.has("pickup_eta_seconds") && !queuedJson.isNull("pickup_eta_seconds") })
             },
-            latestAssignmentId = if(data.has("latest_assignment_id")&&!data.isNull("latest_assignment_id")) data.optLong("latest_assignment_id") else null
+            latestAssignmentId = if(data.has("latest_assignment_id")&&!data.isNull("latest_assignment_id")) data.optLong("latest_assignment_id") else null,
+            bookingTypes = parseRiderBookingTypes(data)
         )
     }
 
@@ -613,6 +632,23 @@ object RiderApiClient {
     suspend fun setAutoAccept(token: String, enabled: Boolean): Boolean = withContext(Dispatchers.IO) {
         val data = request("POST", "rider/dispatch/preference.php", JSONObject().put("auto_accept_enabled", enabled), token).optJSONObject("data")
         data?.optBoolean("auto_accept_enabled", enabled) ?: enabled
+    }
+
+    suspend fun setBookingType(token: String, type: RiderBookingType, enabled: Boolean): RiderBookingTypes = withContext(Dispatchers.IO) {
+        val body = JSONObject().put("booking_types", JSONObject().put(type.apiKey, enabled))
+        val data = request("POST", "rider/dispatch/preference.php", body, token).optJSONObject("data")
+            ?: throw RiderApiException("Booking preferences could not be saved.")
+        val preferences = parseRiderBookingTypes(data)
+        if (!preferences.supported || (type in preferences.enabled) != enabled) {
+            throw RiderApiException("Booking preference was not saved. Refresh and try again.")
+        }
+        preferences
+    }
+
+    suspend fun loadBookingPreferences(token: String): RiderBookingPreferences = withContext(Dispatchers.IO) {
+        val data = request("GET", "rider/dispatch/preference.php", token = token).optJSONObject("data")
+            ?: throw RiderApiException("Unable to load booking preferences.")
+        RiderBookingPreferences(data.optBoolean("auto_accept_enabled"), parseRiderBookingTypes(data))
     }
 
     suspend fun acceptDispatchOffer(token: String, offerId: Long) = withContext(Dispatchers.IO) {
