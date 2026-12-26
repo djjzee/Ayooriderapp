@@ -149,6 +149,12 @@ data class RiderDemandPoint(
 )
 
 object RiderApiClient {
+    internal suspend fun marketplace(token: String, action: String, body: JSONObject? = null, before: Long = 0): JSONObject =
+        withContext(Dispatchers.IO) {
+            request(if (body == null) "GET" else "POST", "marketplace/index.php?action=$action&before=$before",
+                body?.put("action", action), token).getJSONObject("data")
+        }
+
     internal suspend fun express(token: String, action: String, body: JSONObject? = null): JSONObject =
         withContext(Dispatchers.IO) {
             request(if (body == null) "GET" else "POST", "express/index.php?action=$action&express_v2=1&express_commission=1", body, token).getJSONObject("data")
