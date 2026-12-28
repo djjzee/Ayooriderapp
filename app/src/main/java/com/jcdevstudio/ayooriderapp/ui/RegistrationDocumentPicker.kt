@@ -58,7 +58,7 @@ fun RiderRegistrationDocumentPicker(
     val scope = rememberCoroutineScope()
     var processing by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
-    var cameraUri by remember { mutableStateOf<Uri?>(null) }
+    var cameraUri by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Uri?>(null) }
 
     fun optimize(uri: Uri) {
         processing = true
@@ -113,7 +113,7 @@ fun RiderRegistrationDocumentPicker(
                     Text(title, fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                     if (hint.isNotBlank()) Text(hint, fontSize = 15.sp, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text(if (processing) "Preparing…" else if (selected) "✓ Added" else "Required", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (selected && !processing) AyooTheme.colors.success else MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (processing) "Preparing…" else if (selected) "Added" else "Required", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (selected && !processing) AyooTheme.colors.success else MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
@@ -131,7 +131,7 @@ fun RiderRegistrationDocumentPicker(
                     enabled = enabled && !processing,
                     modifier = Modifier.weight(1f).heightIn(min = 52.dp),
                     shape = RoundedCornerShape(10.dp)
-                ) { Text(if (selected) "Replace" else "Upload", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+                ) { Text(if (selected) "Replace" else "Upload", color = AyooTheme.colors.navigationActive, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
             }
             localError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 15.sp, lineHeight = 20.sp) }
         }

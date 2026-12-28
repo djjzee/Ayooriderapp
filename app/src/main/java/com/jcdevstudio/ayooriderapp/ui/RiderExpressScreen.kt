@@ -71,8 +71,8 @@ internal fun partnerVehicleLabel(code: String): String = when (code.lowercase(Lo
     "bicycle" -> "Bicycle"
     "motorcycle" -> "Motorcycle"
     "sedan" -> "Sedan"
-    "crossover" -> "Crossover SUV"
-    "minivan" -> "SUV / Minivan"
+    "crossover" -> "SUV"
+    "minivan" -> "Minivan"
     "pickup" -> "Pickup"
     "cargo_van" -> "L300 / Cargo Van"
     "long_van" -> "FB-type Long Van"
@@ -113,7 +113,7 @@ private fun RiderMyVehicles(token: String, onRefreshProfile: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             val current = data?.optJSONObject("current_vehicle")
             if (current != null) {
-                Text("Current registered vehicle", style = MaterialTheme.typography.labelLarge)
+                Text("Original registration", style = MaterialTheme.typography.labelLarge)
                 Text(partnerVehicleLabel(current.vehicleText("vehicle_code")),
                     style = MaterialTheme.typography.titleMedium)
                 current.vehicleText("plate").takeIf { it.isNotBlank() }?.let {
@@ -290,7 +290,7 @@ private fun PartnerVehicleRegistration(token: String, onDismiss: () -> Unit, onS
 }
 
 @Composable
-internal fun RiderExpressSettings(token: String, onStatusChanged: (Boolean?) -> Unit) {
+internal fun RiderExpressSettings(token: String, board: VehicleBoard) {
     val scope = rememberCoroutineScope()
     var data by remember(token) { mutableStateOf<JSONObject?>(null) }
     var error by remember(token) { mutableStateOf<String?>(null) }
@@ -299,13 +299,11 @@ internal fun RiderExpressSettings(token: String, onStatusChanged: (Boolean?) -> 
     LaunchedEffect(token,revision) {
         try {
             data = RiderApiClient.express(token,"profile")
-            onStatusChanged(data?.optJSONObject("profile")?.optInt("opted_in") == 1)
             error = null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             error = e.message
-            onStatusChanged(null)
         } finally {
             busy = false
         }
@@ -313,37 +311,20 @@ internal fun RiderExpressSettings(token: String, onStatusChanged: (Boolean?) -> 
     val profile = data?.optJSONObject("profile")
     val approvedVehicles = data?.optJSONArray("approved_vehicles").expressObjects()
     var chosenVehicle by remember(token) { mutableStateOf<Long?>(null) }
-    val enabled = profile?.optInt("opted_in") == 1
     val selected = chosenVehicle ?: profile?.optLong("id") ?: approvedVehicles.firstOrNull()?.optLong("id")
-    fun save(action: String, body: JSONObject) {
-        busy = true
-        error = null
-        scope.launch {
-            try {
-                RiderApiClient.express(token,action,body)
-                chosenVehicle = null
-                revision++
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                error = e.message ?: "Could not update Express."
-                busy = false
-            }
-        }
-    }
     RiderMyVehicles(token) { revision++ }
     Spacer(Modifier.height(12.dp))
     OutlinedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("AYOO Express", style = MaterialTheme.typography.titleMedium)
+            Text("Active vehicle", style = MaterialTheme.typography.titleMedium)
             if (approvedVehicles.isEmpty()) {
-                Text("An approved vehicle is required to receive Express jobs.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("An approved vehicle is required to receive bookings.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                Text("Vehicle for Express", style = MaterialTheme.typography.labelLarge)
+                Text("Choose one approved vehicle", style = MaterialTheme.typography.labelLarge)
                 approvedVehicles.forEach { item ->
                     val id = item.optLong("id")
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).selectable(selected == id,
-                        enabled = !busy && !enabled, role = Role.RadioButton) { chosenVehicle = id }, verticalAlignment = Alignment.CenterVertically) {
+                        enabled = !busy && !board.busy, role = Role.RadioButton) { chosenVehicle = id }, verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected == id, onClick = null)
                         Column(Modifier.weight(1f).padding(start = 8.dp)) {
                             Text(partnerVehicleLabel(item.optString("vehicle_code")))
@@ -352,16 +333,15 @@ internal fun RiderExpressSettings(token: String, onStatusChanged: (Boolean?) -> 
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Accept AYOO Express", Modifier.weight(1f))
-                Switch(checked = enabled, enabled = (enabled || selected != null) && !busy,
-                    onCheckedChange = { save("opt_in",JSONObject().put("enabled",it).put("vehicle_id", selected ?: 0L)) })
-            }
-            if (!enabled && (data?.optLong("selected_vehicle_id") ?: 0L) > 0L) {
-                TextButton(enabled = !busy && data?.optString("online_status") == "offline", onClick = {
-                    save("opt_in", JSONObject().put("enabled", false))
-                }) { Text("Use primary vehicle") }
-            }
+            Button(enabled = !busy && !board.busy && selected != null &&
+                selected != data?.optLong("selected_vehicle_id") && data?.optString("online_status") == "offline",
+                onClick = {
+                    board.send("select", JSONObject().put("vehicle_id", selected)) {
+                        chosenVehicle = null
+                        revision++
+                    }
+                }) { Text("Use selected vehicle") }
+            board.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Text("Go offline before switching to another vehicle.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -370,59 +350,6 @@ internal fun RiderExpressSettings(token: String, onStatusChanged: (Boolean?) -> 
                 TextButton(enabled = !busy, onClick = { revision++ }) { Text("Refresh") }
             }
         }
-    }
-}
-
-@Composable
-internal fun RiderExpressBookingPreference(
-    token: String,
-    preferencesSupported: Boolean,
-    onStatusChanged: (Boolean?) -> Unit,
-    onManageVehicles: () -> Unit
-) {
-    val scope = rememberCoroutineScope()
-    var data by remember(token) { mutableStateOf<JSONObject?>(null) }
-    var busy by remember(token) { mutableStateOf(true) }
-    var error by remember(token) { mutableStateOf<String?>(null) }
-    var revision by remember(token) { mutableIntStateOf(0) }
-    LaunchedEffect(token, revision) {
-        busy = true
-        try {
-            data = RiderApiClient.express(token, "profile")
-            onStatusChanged(data?.optJSONObject("profile")?.optInt("opted_in") == 1)
-            error = null
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            error = e.message ?: "Unable to load Express preference."
-            onStatusChanged(null)
-        } finally { busy = false }
-    }
-    val profile = data?.optJSONObject("profile")
-    val checked = profile?.optInt("opted_in") == 1
-    RiderBookingSwitchRow("AYOO Express", "Parcels and documents", checked,
-        enabled = preferencesSupported && !busy && error == null && profile != null) { enabled ->
-        busy = true
-        scope.launch {
-            try {
-                RiderApiClient.express(token, "opt_in", JSONObject().put("enabled", enabled).put("booking_preference", true))
-                revision++
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                error = e.message ?: "Could not update Express."
-                busy = false
-            }
-        }
-    }
-    if (data != null && profile == null) {
-        TextButton(onClick = onManageVehicles, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Choose an approved vehicle") }
-    } else if ((data?.optLong("selected_vehicle_id") ?: 0L) > 0L) {
-        TextButton(onClick = onManageVehicles, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Manage Express vehicle") }
-    }
-    error?.let {
-        Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
-        TextButton(onClick = { revision++ }, enabled = !busy) { Text("Retry") }
     }
 }
 
