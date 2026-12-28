@@ -80,15 +80,6 @@ internal fun rememberMarketplaceBoard(token: String?): MarketplaceBoard {
 }
 
 @Composable
-internal fun MarketplacePreference(board: MarketplaceBoard) {
-    RiderBookingSwitchRow("Marketplace Delivery","Seller pickups · active jobs continue when off",board.enabled,
-        enabled = board.snapshot != null && !board.busy) {
-        board.update("preference",JSONObject().put("enabled",it))
-    }
-    board.error?.let { Text(it,Modifier.padding(12.dp),color=MaterialTheme.colorScheme.error) }
-}
-
-@Composable
 internal fun MarketShortcut(board: MarketplaceBoard, active: Boolean, open: () -> Unit) {
     TextButton(onClick=open, modifier=Modifier.fillMaxWidth()) {
         Text(if (active && board.active != null) "Marketplace · Active delivery"

@@ -124,7 +124,6 @@ import com.jcdevstudio.ayooriderapp.core.location.RiderLocationSyncState
 import com.jcdevstudio.ayooriderapp.core.location.RiderLocationService
 import com.jcdevstudio.ayooriderapp.core.location.rememberRiderLocationSync
 import com.jcdevstudio.ayooriderapp.core.network.RiderApiClient
-import com.jcdevstudio.ayooriderapp.core.network.RiderBookingType
 import com.jcdevstudio.ayooriderapp.core.network.RiderBookingTypes
 import com.jcdevstudio.ayooriderapp.core.network.RiderGoogleRegistrationRequired
 import com.jcdevstudio.ayooriderapp.core.network.RiderOrderMessage
@@ -1054,13 +1053,17 @@ private fun RiderMain(
     var expressJobs by rememberSaveable { mutableStateOf(false) }
     var marketJobs by rememberSaveable { mutableStateOf(false) }
     val market = rememberMarketplaceBoard(session.token)
+    val vehicleBoard = rememberVehicleBoard(session.token, market)
+    var rideJobs by rememberSaveable { mutableStateOf(false) }
     var accountPage by rememberSaveable { mutableStateOf(RiderAccountPage.OVERVIEW) }
     fun openTab(target: RiderTab) {
         tab = target
         expressJobs = false
         marketJobs = false
+        rideJobs = false
         accountPage = RiderAccountPage.OVERVIEW
     }
+    BackHandler(rideJobs) { rideJobs = false }
     BackHandler(marketJobs) { marketJobs = false }
     BackHandler(expressJobs) { expressJobs = false }
     BackHandler(tab == RiderTab.ACCOUNT && accountPage != RiderAccountPage.OVERVIEW) { accountPage = RiderAccountPage.OVERVIEW }
@@ -1071,9 +1074,9 @@ private fun RiderMain(
     var bookingTypes by remember { mutableStateOf<RiderBookingTypes?>(null) }
     var bookingPreferencesSaving by remember { mutableStateOf(false) }
     var bookingPreferenceRevision by remember { mutableStateOf(0) }
-    var expressEnabled by remember { mutableStateOf<Boolean?>(null) }
-    val bookingsPaused = bookingTypes?.allDisabled == true && expressEnabled == false && !market.enabled
+    val bookingsPaused = vehicleBoard.paused
     LaunchedEffect(session.token, tab, accountPage) {
+        if (tab == RiderTab.ACCOUNT && accountPage == RiderAccountPage.SETTINGS) vehicleBoard.refresh()
         if (tab == RiderTab.ACCOUNT && accountPage == RiderAccountPage.SETTINGS) {
             val token = session.token ?: return@LaunchedEffect
             val revision = bookingPreferenceRevision
@@ -1086,15 +1089,6 @@ private fun RiderMain(
                 }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (_: Exception) { /* The normal dispatch polling can retry. */ }
-        }
-    }
-    LaunchedEffect(session.token, bookingTypes?.allDisabled, tab, refreshTick) {
-        if (bookingTypes?.allDisabled == true && tab == RiderTab.HOME) {
-            val token = session.token ?: return@LaunchedEffect
-            expressEnabled = try {
-                RiderApiClient.express(token, "profile").optJSONObject("profile")?.optInt("opted_in") == 1
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (_: Exception) { null }
         }
     }
     var defaultNavigation by remember {
@@ -1213,6 +1207,7 @@ private fun RiderMain(
             if (tab != RiderTab.HOME) {
                 val title = when {
                     tab == RiderTab.ACCOUNT -> accountPage.title
+                    rideJobs -> "AYOO Ride"
                     marketJobs -> "Marketplace Delivery"
                     expressJobs -> if (tab == RiderTab.ACTIVE) "Express delivery" else "Express jobs"
                     tab == RiderTab.ACTIVE || tab == RiderTab.AVAILABLE -> RiderTab.AVAILABLE.label
@@ -1220,6 +1215,7 @@ private fun RiderMain(
                 }
                 val onBack: (() -> Unit)? = when {
                     tab == RiderTab.ACCOUNT && accountPage != RiderAccountPage.OVERVIEW -> ({ accountPage = RiderAccountPage.OVERVIEW })
+                    rideJobs -> ({ rideJobs = false })
                     marketJobs -> ({ marketJobs = false })
                     expressJobs -> ({ expressJobs = false })
                     else -> null
@@ -1249,7 +1245,9 @@ private fun RiderMain(
                 RiderTab.AVAILABLE, RiderTab.ACTIVE -> {
                     val showActive = tab == RiderTab.ACTIVE
                     val token = session.token
-                    if (marketJobs && token != null) {
+                    if (rideJobs && token != null) {
+                        RideJobs(vehicleBoard, { tab = RiderTab.ACTIVE }) { lat, lng, label -> openMapPoint(context, lat, lng, label) }
+                    } else if (marketJobs && token != null) {
                         MarketJobs(market, showActive, onAccepted = { tab = RiderTab.ACTIVE },
                             onMap = { lat, lng, title -> openMapPoint(context, lat, lng, title) })
                     } else if (expressJobs && token != null) {
@@ -1264,10 +1262,13 @@ private fun RiderMain(
                                 Tab(selected = showActive, onClick = { openTab(RiderTab.ACTIVE) }, text = { Text("Active") },
                                     selectedContentColor = AyooTheme.colors.navigationActive, unselectedContentColor = AyooTheme.colors.navigationInactive)
                             }
-                            if (market.enabled || market.active != null || market.error != null) {
+                            if (vehicleBoard.active != null || vehicleBoard.enabled("ride")) {
+                                RideShortcut(vehicleBoard) { rideJobs = true }
+                            }
+                            if (market.active != null || (vehicleBoard.allows("marketplace") && (market.enabled || market.error != null))) {
                                 MarketShortcut(market, showActive) { marketJobs = true }
                             }
-                            if (token != null) RiderExpressShortcut(token, showActive) { expressJobs = true }
+                            if (token != null && (showActive || vehicleBoard.allows("express"))) RiderExpressShortcut(token, showActive) { expressJobs = true }
                             Box(Modifier.weight(1f)) {
                                 if (showActive) {
                                     ActiveDeliveryScreen(
@@ -1321,23 +1322,7 @@ private fun RiderMain(
                     },
                     bookingTypes = bookingTypes,
                     bookingPreferencesSaving = bookingPreferencesSaving,
-                    onBookingTypeChanged = { type, enabled ->
-                        if (!bookingPreferencesSaving) {
-                            bookingPreferencesSaving = true
-                            bookingPreferenceRevision++
-                            scope.launch {
-                                try {
-                                    bookingTypes = RiderApiClient.setBookingType(session.token!!, type, enabled)
-                                    refreshTick++
-                                } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                                catch (e: Exception) { Toast.makeText(context,e.message ?: "Unable to update booking preference.",Toast.LENGTH_LONG).show() }
-                                finally { bookingPreferenceRevision++; bookingPreferencesSaving = false }
-                            }
-                        }
-                    },
-                    expressEnabled = expressEnabled,
-                    onExpressStatusChanged = { expressEnabled = it },
-                    market = market,
+                    vehicleBoard = vehicleBoard,
                     defaultNavigation = defaultNavigation,
                     onDefaultNavigationChanged = { navigation ->
                         defaultNavigation = navigation
@@ -2859,10 +2844,7 @@ private fun RiderAccountScreen(
     onAutoAcceptChanged: (Boolean) -> Unit,
     bookingTypes: RiderBookingTypes?,
     bookingPreferencesSaving: Boolean,
-    onBookingTypeChanged: (RiderBookingType, Boolean) -> Unit,
-    expressEnabled: Boolean?,
-    onExpressStatusChanged: (Boolean?) -> Unit,
-    market: MarketplaceBoard,
+    vehicleBoard: VehicleBoard,
     defaultNavigation: String,
     onDefaultNavigationChanged: (String) -> Unit,
     onLoggedOut: () -> Unit
@@ -2900,8 +2882,7 @@ private fun RiderAccountScreen(
 
     if (page == RiderAccountPage.SETTINGS) {
         RiderSettingsScreen(themeMode, onThemeModeChanged, autoAcceptEnabled, onAutoAcceptChanged,
-            bookingTypes, bookingPreferencesSaving, onBookingTypeChanged, session.token,
-            expressEnabled, onExpressStatusChanged, market, onManageVehicles = { onPageChanged(RiderAccountPage.VEHICLES) },
+            bookingTypes, bookingPreferencesSaving, vehicleBoard, onManageVehicles = { onPageChanged(RiderAccountPage.VEHICLES) },
             defaultNavigation, onDefaultNavigationChanged)
         return
     }
@@ -2983,7 +2964,7 @@ private fun RiderAccountScreen(
                         }
                     }
                 }
-                session.token?.let { token -> item { RiderExpressSettings(token, onExpressStatusChanged) } }
+                session.token?.let { token -> item { RiderExpressSettings(token, vehicleBoard) } }
             }
             RiderAccountPage.DEVICE -> item {
                 RiderSectionCard {
@@ -3010,11 +2991,7 @@ private fun RiderSettingsScreen(
     onAutoAcceptChanged: (Boolean) -> Unit,
     bookingTypes: RiderBookingTypes?,
     bookingPreferencesSaving: Boolean,
-    onBookingTypeChanged: (RiderBookingType, Boolean) -> Unit,
-    token: String?,
-    expressEnabled: Boolean?,
-    onExpressStatusChanged: (Boolean?) -> Unit,
-    market: MarketplaceBoard,
+    vehicleBoard: VehicleBoard,
     onManageVehicles: () -> Unit,
     defaultNavigation: String,
     onDefaultNavigationChanged: (String) -> Unit
@@ -3039,26 +3016,12 @@ private fun RiderSettingsScreen(
         }
         item {
             RiderAccountGroup("Bookings") {
-                RiderBookingSwitchRow("Auto Accept", "Automatically accept eligible bookings", autoAcceptEnabled,
-                    enabled = !bookingPreferencesSaving && bookingTypes != null, onChanged = onAutoAcceptChanged)
-                HorizontalDivider(color = AyooTheme.colors.divider)
-                val options = listOf(
-                    Triple(RiderBookingType.FOOD, "Food", "Prepared food pickup"),
-                    Triple(RiderBookingType.MART, "Mart & Stores", "Prepared grocery and retail pickup"),
-                    Triple(RiderBookingType.PHARMACY, "Pharmacy", "Prepared medicine pickup"),
-                    Triple(RiderBookingType.PABILI, "Pabili", "Shop & deliver, including food and groceries")
-                )
-                options.forEach { (type, title, subtitle) ->
-                    RiderBookingSwitchRow(title, subtitle, bookingTypes?.enabled?.contains(type) == true,
-                        enabled = bookingTypes?.supported == true && !bookingPreferencesSaving) { onBookingTypeChanged(type, it) }
+                if (vehicleBoard.hasDispatch) {
+                    RiderBookingSwitchRow("Auto Accept", "Automatically accept eligible delivery bookings", autoAcceptEnabled,
+                        enabled = !bookingPreferencesSaving && bookingTypes != null, onChanged = onAutoAcceptChanged)
                     HorizontalDivider(color = AyooTheme.colors.divider)
                 }
-                MarketplacePreference(market)
-                HorizontalDivider(color = AyooTheme.colors.divider)
-                if (token != null) RiderExpressBookingPreference(token, bookingTypes?.supported == true, onExpressStatusChanged, onManageVehicles)
-                if (bookingTypes == null) Text("Loading booking preferences…", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                else if (!bookingTypes.supported) Text("Booking preferences are temporarily unavailable.", Modifier.padding(16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                else if (bookingTypes.allDisabled && expressEnabled == false && !market.enabled) Text("Bookings paused", Modifier.padding(16.dp), color = AyooTheme.colors.warning, fontWeight = FontWeight.SemiBold)
+                VehicleBookingRows(vehicleBoard, onManageVehicles)
             }
         }
         item {
