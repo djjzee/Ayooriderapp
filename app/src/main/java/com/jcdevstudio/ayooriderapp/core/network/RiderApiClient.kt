@@ -151,7 +151,8 @@ data class RiderDemandPoint(
 object RiderApiClient {
     internal suspend fun ride(token: String, action: String, body: JSONObject? = null): JSONObject =
         withContext(Dispatchers.IO) {
-            request(if (body == null) "GET" else "POST", "ride/index.php?action=$action", body, token).getJSONObject("data")
+        val fresh = if (action == "board" && body == null) "&fresh=${System.currentTimeMillis()}" else ""
+        request(if (body == null) "GET" else "POST", "ride/index.php?action=$action$fresh", body, token).getJSONObject("data")
         }
 
     internal suspend fun marketplace(token: String, action: String, body: JSONObject? = null, before: Long = 0): JSONObject =
@@ -162,7 +163,8 @@ object RiderApiClient {
 
     internal suspend fun express(token: String, action: String, body: JSONObject? = null): JSONObject =
         withContext(Dispatchers.IO) {
-            request(if (body == null) "GET" else "POST", "express/index.php?action=$action&express_v2=1&express_commission=1", body, token).getJSONObject("data")
+        val fresh = if (action == "jobs" && body == null) "&fresh=${System.currentTimeMillis()}" else ""
+        request(if (body == null) "GET" else "POST", "express/index.php?action=$action&express_v2=1&express_commission=1$fresh", body, token).getJSONObject("data")
         }
 
     internal suspend fun partnerVehicles(token: String): JSONObject =

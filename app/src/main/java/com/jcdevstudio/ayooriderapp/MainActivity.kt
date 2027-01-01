@@ -17,6 +17,8 @@ import com.jcdevstudio.ayooriderapp.ui.AyooRiderApp
 import com.jcdevstudio.ayooriderapp.ui.theme.AyooThemeMode
 import com.jcdevstudio.ayooriderapp.ui.theme.AyooriderappTheme
 import com.jcdevstudio.ayooriderapp.core.notification.RiderPush
+import com.jcdevstudio.ayooriderapp.core.notification.ExpressOffers
+import com.jcdevstudio.ayooriderapp.core.notification.RiderPushRoute
 
 class MainActivity : ComponentActivity() {
     private val notificationPermission=registerForActivityResult(ActivityResultContracts.RequestPermission()){RiderPush.scheduleRegistration(this)}
@@ -24,6 +26,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         com.jcdevstudio.ayooriderapp.calling.CallApi.watch(this)
         RiderPush.initialize(this,intent.getStringExtra("rider_notification_id"))
+        if (savedInstanceState == null) openExpress(intent)
         if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         enableEdgeToEdge()
         setContent {
@@ -61,5 +64,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent);setIntent(intent);intent.getStringExtra("rider_notification_id")?.let{RiderPush.open(this,it.toLong())} }
+    private fun openExpress(intent: Intent) {
+        if (intent.action == ExpressOffers.OPEN_RIDE) {
+            RiderPush.pendingRoute.value = RiderPushRoute(0L, "RIDE", "ride_jobs", "", "")
+        } else if (intent.action == ExpressOffers.OPEN) {
+            RiderPush.pendingRoute.value = RiderPushRoute(0L, "EXPRESS", "express_jobs", "", "")
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openExpress(intent)
+        intent.getStringExtra("rider_notification_id")?.toLongOrNull()?.let { RiderPush.open(this,it) }
+    }
 }

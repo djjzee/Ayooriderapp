@@ -13,6 +13,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.jcdevstudio.ayooriderapp.core.network.RiderApiClient
+import com.jcdevstudio.ayooriderapp.core.notification.AyooBookingSound
+import com.jcdevstudio.ayooriderapp.core.notification.ExpressOffers
+import com.jcdevstudio.ayooriderapp.data.session.RiderSessionManager
 import kotlinx.coroutines.*
 import org.json.JSONObject
 import java.util.Locale
@@ -37,8 +40,15 @@ internal class VehicleBoard(
     private val services get() = data?.optJSONObject("services")
     val active get() = data?.optJSONObject("active")
     val offers get() = data?.optJSONArray("offers")
+    var alertId by mutableStateOf<Long?>(null)
+    val availability get() = data?.optString("availability_message")?.takeUnless { it.isBlank() || it == "null" }
+    val emptyMessage get() = error ?: availability ?: data?.optDouble("pickup_radius_km")
+        ?.takeIf { it.isFinite() }?.let { "No matching Ride requests within $it km." }
+        ?: "No nearby passenger requests."
     val paused get() = data?.optBoolean("approved") == true && bookingLabels.keys.none(::enabled)
     val hasDispatch get() = listOf("food","mart","pharmacy","pabili").any(::allows)
+    // The authenticated jobs endpoint also enforces opt-in if settings are temporarily unavailable.
+    val checkExpressJobs get() = enabled("express") || (data == null && error != null)
     fun allows(key: String) = services?.has(key) == true
     fun enabled(key: String) = services?.optBoolean(key) == true
 
@@ -49,7 +59,12 @@ internal class VehicleBoard(
             val result = RiderApiClient.ride(token, "board")
             if (revision == version) { data = result; error = null }
         } catch (e: CancellationException) { throw e }
-        catch (_: Exception) { if (revision == version) error = "Could not refresh vehicle services." }
+        catch (_: Exception) {
+            if (revision == version) {
+                error = "Could not refresh vehicle services."
+                alertId = null
+            }
+        }
     }
 
     fun send(action: String, body: JSONObject, done: () -> Unit = {}) {
@@ -70,22 +85,33 @@ internal class VehicleBoard(
 }
 
 @Composable
-internal fun rememberVehicleBoard(token: String?, market: MarketplaceBoard): VehicleBoard {
+internal fun rememberVehicleBoard(session: RiderSessionManager, market: MarketplaceBoard, jobsVisible: Boolean): VehicleBoard {
+    val token = session.token
     val scope = rememberCoroutineScope()
     val board = remember(token) { VehicleBoard(token.orEmpty(), scope, market) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val context = LocalContext.current
-    LaunchedEffect(board, lifecycle) {
-        var last = 0L
+    LaunchedEffect(board, lifecycle, jobsVisible, board.enabled("ride")) {
+        if (token.isNullOrBlank()) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
                 board.refresh()
+                if (session.token != token) return@repeatOnLifecycle
                 if (board.data?.optBoolean("needs_init") == true) board.send("initialize", JSONObject())
-                val id = board.offers?.optJSONObject(0)?.optLong("id") ?: 0L
-                if (id != 0L && last != id)
-                    android.widget.Toast.makeText(context, "Passenger request in Jobs", android.widget.Toast.LENGTH_SHORT).show()
-                last = id
-                delay(if (board.active != null || (board.enabled("ride") && board.data?.optBoolean("open") == true)) 10000L else 60000L)
+                val offers = board.offers
+                val ids = List(offers?.length() ?: 0) { offers?.optJSONObject(it)?.optLong("id") ?: 0L }
+                if (board.alertId !in ids) board.alertId = null
+                if (board.error == null && board.active == null && board.enabled("ride") && ids.isNotEmpty()) {
+                    ExpressOffers.rideHistory.takeNew(session.rider()?.riderId ?: 0L, ids)?.let {
+                        board.alertId = it
+                        runCatching { AyooBookingSound.play(context) }
+                    }
+                }
+                delay(when {
+                    board.error != null || board.active != null || board.enabled("ride") -> 5_000L
+                    jobsVisible -> 12_000L
+                    else -> 60_000L
+                })
             }
         }
     }
@@ -106,7 +132,7 @@ internal fun VehicleBookingRows(board: VehicleBoard, manage: () -> Unit) {
             if (board.allows(key)) {
                 val locked = key == "ride" && !data.optBoolean("cleared")
                 val note = when {
-                    locked -> "Passenger approval required"
+                    locked -> "Ride access restricted. Contact AYOO support."
                     key == "ride" && !data.optBoolean("open") -> "Passenger bookings are paused"
                     key == "ride" -> "Passenger trips"
                     key == "express" -> "Parcels and documents"
@@ -141,6 +167,30 @@ internal fun RideShortcut(board: VehicleBoard, open: () -> Unit) {
 private fun rideMoney(n: Long) = String.format(Locale.US, "₱%,.2f", n / 100.0)
 
 @Composable
+internal fun RideBookingAlert(board: VehicleBoard, open: () -> Unit) {
+    val id = board.alertId ?: return
+    val offers = board.offers ?: return
+    val trip = (0 until offers.length()).mapNotNull { offers.optJSONObject(it) }.firstOrNull { it.optLong("id") == id } ?: return
+    AlertDialog(
+        onDismissRequest = { board.alertId = null },
+        title = { Text("New Ride booking") },
+        text = { RideSummary(trip) },
+        confirmButton = { Button(onClick = open) { Text("View rides") } },
+        dismissButton = { TextButton(onClick = { board.alertId = null }) { Text("Later") } }
+    )
+}
+
+@Composable
+internal fun RideSummary(trip: JSONObject) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("Ride #${trip.optLong("id")} · ${trip.optInt("passengers")} passenger(s)", style = MaterialTheme.typography.titleMedium)
+        Text("Pickup · " + trip.optString("pickup"), maxLines = 2)
+        Text("Destination · " + trip.optString("destination"), maxLines = 2)
+        Text("Earnings " + rideMoney(trip.optLong("earning_cents")), style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+@Composable
 internal fun RideJobs(board: VehicleBoard, accepted: () -> Unit, navigate: (Double, Double, String) -> Unit) {
     val scope = rememberCoroutineScope()
     val active = board.active
@@ -151,7 +201,7 @@ internal fun RideJobs(board: VehicleBoard, accepted: () -> Unit, navigate: (Doub
             OutlinedButton(onClick = { scope.launch { board.refresh() } }, enabled = !board.busy) { Text("Refresh rides") }
             board.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
-        if (active == null && (offers?.length() ?: 0) == 0) item { Text("No nearby passenger requests.") }
+        if (active == null && (offers?.length() ?: 0) == 0 && board.error == null) item { Text(board.emptyMessage) }
         items(if (active != null) 1 else offers?.length() ?: 0) { index ->
             val trip = active ?: offers!!.getJSONObject(index)
             val id = trip.getLong("id")

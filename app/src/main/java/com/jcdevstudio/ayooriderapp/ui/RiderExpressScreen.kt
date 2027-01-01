@@ -3,6 +3,8 @@ package com.jcdevstudio.ayooriderapp.ui
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
@@ -19,6 +21,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.jcdevstudio.ayooriderapp.core.network.RiderApiClient
+import com.jcdevstudio.ayooriderapp.core.notification.AyooBookingSound
+import com.jcdevstudio.ayooriderapp.core.notification.ExpressOffers
+import com.jcdevstudio.ayooriderapp.data.session.RiderSessionManager
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -353,28 +360,121 @@ internal fun RiderExpressSettings(token: String, board: VehicleBoard) {
     }
 }
 
+internal class ExpressBoard {
+    var retry by mutableIntStateOf(0)
+    var data by mutableStateOf<JSONObject?>(null)
+    var error by mutableStateOf<String?>(null)
+    var alertId by mutableStateOf<Long?>(null)
+    val jobs get() = data?.optJSONArray("jobs").expressObjects()
+    val active get() = data?.optJSONObject("active") != null
+    val message get() = data?.optString("availability_message")?.takeUnless { it.isBlank() || it == "null" }
+}
+
 @Composable
-internal fun RiderExpressShortcut(token: String, showActive: Boolean, onOpen: () -> Unit) {
+internal fun rememberExpressBoard(
+    session: RiderSessionManager, vehicles: VehicleBoard, activeTab: Boolean, detailsOpen: Boolean
+): ExpressBoard {
+    val token = session.token
+    val enabled = vehicles.checkExpressJobs
+    val board = remember(token, vehicles.data?.optLong("vehicle_id"), enabled) { ExpressBoard() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var visible by remember(token,showActive) { mutableStateOf(false) }
-    LaunchedEffect(token,showActive,lifecycle) {
+    val context = LocalContext.current
+    LaunchedEffect(token, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                try {
-                    visible = if (showActive) RiderApiClient.express(token,"jobs").optJSONObject("active") != null
-                    else RiderApiClient.express(token,"profile").optJSONObject("profile")?.optInt("opted_in") == 1
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    // Keep the most recent shortcut state during a brief connection loss.
+            ExpressOffers.foreground = true
+            ExpressOffers.clear(context)
+            try { awaitCancellation() } finally { ExpressOffers.foreground = false }
+        }
+    }
+    LaunchedEffect(board, activeTab, detailsOpen, lifecycle, board.retry) {
+        if (token.isNullOrBlank() || detailsOpen) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            try {
+                while (isActive) {
+                    val status = session.rider()?.onlineStatus
+                    val online = status == "online"
+                    if (activeTab || (enabled && status != "offline")) {
+                        try {
+                            val result = RiderApiClient.express(token, "jobs")
+                            if (session.token != token) return@repeatOnLifecycle
+                            val rider = session.rider()
+                            board.data = result
+                            board.error = null
+                            val ids = board.jobs.map { it.getLong("id") }
+                            if (board.alertId !in ids) board.alertId = null
+                            if (enabled && rider?.onlineStatus == "online" && !board.active) {
+                                ExpressOffers.history.takeNew(rider.riderId, ids)?.let { id ->
+                                    board.alertId = id
+                                    runCatching { AyooBookingSound.play(context) }
+                                }
+                            }
+                        } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) {
+                            board.data = null
+                            board.alertId = null
+                            board.error = e.message ?: "Could not refresh Express jobs."
+                        }
+                    } else {
+                        board.data = null
+                        board.alertId = null
+                        board.error = when {
+                            !enabled -> null
+                            status == "busy" -> "Finish your current booking to receive Express jobs."
+                            else -> "Go online to receive Express jobs."
+                        }
+                    }
+                    delay(if (online || activeTab || enabled) 5_000L else 2_000L)
                 }
-                delay(15000)
+            } finally {
+                board.alertId = null
+                board.data = null
             }
         }
     }
-    if (visible) {
-        FilledTonalButton(onClick = onOpen, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).heightIn(min = 48.dp)) {
-            Text(if (showActive) "Active Express delivery" else "AYOO Express jobs")
+    return board
+}
+
+@Composable
+private fun ExpressSummary(row: JSONObject) {
+    val net = row.optInt("rider_earnings_cents", row.optInt("fee_cents") + row.optInt("tip_cents"))
+    Text("EX-${row.optLong("id")} · ${row.optString("vehicle_label")}", style = MaterialTheme.typography.titleMedium)
+    Text("${row.optDouble("pickup_km")} km to pickup · ${row.optInt("distance_m") / 1000.0} km delivery")
+    riderExpressSchedule(row)?.let { Text("Pickup $it") }
+    Text("Your earnings ${riderExpressMoney(net)}", style = MaterialTheme.typography.titleMedium)
+}
+
+@Composable
+internal fun ExpressBookingAlert(board: ExpressBoard, open: (Long) -> Unit) {
+    val id = board.alertId ?: return
+    val job = board.jobs.firstOrNull { it.optLong("id") == id } ?: return
+    AlertDialog(
+        onDismissRequest = { board.alertId = null },
+        title = { Text("New Express booking") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) { ExpressSummary(job) } },
+        confirmButton = { Button(onClick = { board.alertId = null; open(id) }) { Text("View booking") } },
+        dismissButton = { TextButton(onClick = { board.alertId = null }) { Text("Later") } }
+    )
+}
+
+internal fun LazyListScope.expressOffers(board: ExpressBoard, open: (Long) -> Unit) {
+    val offers = board.jobs
+    item {
+        Text("AYOO Express", style = MaterialTheme.typography.titleMedium)
+        if (offers.isEmpty()) {
+            val radius = board.data?.optDouble("pickup_radius_km")?.takeIf { it.isFinite() }
+            Text(board.error ?: board.message ?: when {
+                board.active -> "See your delivery in Active."
+                radius != null -> "No matching Express jobs within $radius km."
+                else -> "Checking for Express jobs…"
+            }, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    items(offers, key = { "express-${it.getLong("id")}" }) { row ->
+        OutlinedCard(onClick = { open(row.getLong("id")) }, modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ExpressSummary(row)
+                Text("View booking →", color = MaterialTheme.colorScheme.primary)
+            }
         }
     }
 }
@@ -383,7 +483,9 @@ internal fun RiderExpressShortcut(token: String, showActive: Boolean, onOpen: ()
 internal fun RiderExpressJobs(
     token: String,
     showActive: Boolean,
+    selectedId: Long?,
     onAccepted: () -> Unit,
+    onReleased: () -> Unit,
     onNavigate: (Double,Double,String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -418,6 +520,10 @@ internal fun RiderExpressJobs(
                 RiderApiClient.express(token,action,body)
                 reload++
                 if (action == "accept") onAccepted()
+                if (action == "release") {
+                    android.widget.Toast.makeText(context, "Released. AYOO will find another driver.", android.widget.Toast.LENGTH_LONG).show()
+                    onReleased()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -435,11 +541,11 @@ internal fun RiderExpressJobs(
         if (data == null && loadError == null) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (showActive && booking == null && data != null) Text("No active Express delivery.")
         if (!showActive && data != null) {
-            val jobs = data?.optJSONArray("jobs").expressObjects()
+            val jobs = data?.optJSONArray("jobs").expressObjects().filter { selectedId == null || it.optLong("id") == selectedId }
             data?.optDouble("pickup_radius_km", Double.NaN)?.takeIf { it.isFinite() }?.let { radius ->
                 Text("Pickup search · ${String.format(Locale.US, "%.1f", radius)} km", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (jobs.isEmpty()) Text("No matching Express jobs nearby.")
+            if (jobs.isEmpty()) Text(if (selectedId != null) "This offer is no longer available. Return to Jobs." else "No matching Express jobs nearby.")
             jobs.forEach { row ->
                 val jobId = row.optLong("id")
                 var requirementsConfirmed by remember(jobId) { mutableStateOf(false) }
@@ -475,6 +581,7 @@ internal fun RiderExpressJobs(
             val last = points.lastIndex
             val point = points.getOrNull(step)
             val label = when (step) { 0 -> "Pickup"; last -> "Drop-off"; else -> "Stop $step" }
+            val bookingId = booking.getLong("id")
             val prepaid = booking.optString("payment_method", "cash") != "cash"
             val collectsFee = !prepaid && (if (booking.optString("payer") == "pickup") step == 0 else step == last)
             val fee = if (collectsFee) booking.optInt("fee_cents") + booking.optInt("tip_cents") else 0
@@ -517,6 +624,16 @@ internal fun RiderExpressJobs(
                     if (fee + cod > 0) confirm = payload.put("cash_cents",fee+cod)
                     else submit("stop",payload)
                 },modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(actionLabel) }
+            }
+            if (step == 0 && booking.optString("status") == "assigned") {
+                ExpressReleaseButton(bookingId, busy || confirm != null) { reason ->
+                    submit("release", JSONObject().put("id", bookingId).put("reason", reason))
+                }
+            } else if (booking.optString("status") == "in_transit") {
+                OutlinedButton(onClick = {
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://ayooph.8remixes.com/support/"))) }
+                        .onFailure { error = "Visit ayooph.8remixes.com/support/ for help." }
+                }) { Text("Contact support") }
             }
         }
     }

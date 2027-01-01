@@ -19,6 +19,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.jcdevstudio.ayooriderapp.MainActivity
 import com.jcdevstudio.ayooriderapp.core.network.RiderApiClient
+import com.jcdevstudio.ayooriderapp.core.notification.ExpressOffers
 import com.jcdevstudio.ayooriderapp.data.session.RiderSessionManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,6 +38,7 @@ class RiderLocationService : Service(), LocationListener {
     private var lastAcceptedLocation: Location? = null
     private var lastUploadElapsedMillis: Long = 0L
     private var heartbeatJob: Job? = null
+    private var expressJob: Job? = null
     @Volatile private var uploadInFlight = false
 
     override fun onCreate() {
@@ -68,6 +70,9 @@ class RiderLocationService : Service(), LocationListener {
         }
         startUpdates()
         startHeartbeat()
+        if (expressJob?.isActive != true) {
+            expressJob = serviceScope.launch { ExpressOffers.background(applicationContext, session) }
+        }
         return START_STICKY
     }
 
@@ -224,6 +229,7 @@ class RiderLocationService : Service(), LocationListener {
         runCatching { locationManager.removeUpdates(this) }
         heartbeatJob?.cancel()
         serviceScope.cancel()
+        ExpressOffers.clear(this)
         super.onDestroy()
     }
 

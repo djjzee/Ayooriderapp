@@ -52,6 +52,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -1104,7 +1105,9 @@ private fun RiderMain(
     var expressJobs by rememberSaveable { mutableStateOf(false) }
     var marketJobs by rememberSaveable { mutableStateOf(false) }
     val market = rememberMarketplaceBoard(session.token)
-    val vehicleBoard = rememberVehicleBoard(session.token, market)
+    val vehicleBoard = rememberVehicleBoard(session, market, tab == RiderTab.AVAILABLE || tab == RiderTab.ACTIVE)
+    val express = rememberExpressBoard(session, vehicleBoard, tab == RiderTab.ACTIVE, expressJobs)
+    var selectedExpressId by rememberSaveable(session.token) { mutableStateOf<Long?>(null) }
     var rideJobs by rememberSaveable { mutableStateOf(false) }
     var accountPage by rememberSaveable { mutableStateOf(RiderAccountPage.OVERVIEW) }
     fun openTab(target: RiderTab) {
@@ -1115,6 +1118,16 @@ private fun RiderMain(
         accountPage = RiderAccountPage.OVERVIEW
     }
     BackHandler(rideJobs) { rideJobs = false }
+    fun openRides() {
+        vehicleBoard.alertId = null
+        openTab(RiderTab.AVAILABLE)
+        rideJobs = true
+    }
+    fun openExpress(id: Long) {
+        openTab(RiderTab.AVAILABLE)
+        selectedExpressId = id
+        expressJobs = true
+    }
     BackHandler(marketJobs) { marketJobs = false }
     BackHandler(expressJobs) { expressJobs = false }
     BackHandler(tab == RiderTab.ACCOUNT && accountPage != RiderAccountPage.OVERVIEW) { accountPage = RiderAccountPage.OVERVIEW }
@@ -1248,6 +1261,12 @@ private fun RiderMain(
     LaunchedEffect(session.token) { RiderPush.scheduleRegistration(context);RiderPush.resumePending(context) }
     val pushedRoute=RiderPush.pendingRoute.value
     LaunchedEffect(pushedRoute) { pushedRoute?.let { route ->
+        if (route.target == "express_jobs" || route.target == "ride_jobs") {
+            RiderPush.consumeRoute()
+            showNotifications = false
+            if (route.target == "ride_jobs") openRides() else openTab(RiderTab.AVAILABLE)
+            return@LaunchedEffect
+        }
         RiderPush.consumeRoute();pushDialog=route
         when(route.target){"booking_offer","booking_details"->openTab(RiderTab.HOME);"pickup","chat"->{openTab(RiderTab.ACTIVE);chatTargetOrderId=route.serviceId};"cod_allocation","earnings"->openTab(RiderTab.EARNINGS);"verification","account_status"->openTab(RiderTab.ACCOUNT)}
     }}
@@ -1302,8 +1321,9 @@ private fun RiderMain(
                         MarketJobs(market, showActive, onAccepted = { tab = RiderTab.ACTIVE },
                             onMap = { lat, lng, title -> openMapPoint(context, lat, lng, title) })
                     } else if (expressJobs && token != null) {
-                        RiderExpressJobs(token, showActive,
+                        RiderExpressJobs(token, showActive, selectedExpressId,
                             onAccepted = { refreshTick++; tab = RiderTab.ACTIVE; expressJobs = true },
+                            onReleased = { refreshTick++; openTab(RiderTab.AVAILABLE) },
                             onNavigate = { lat, lng, label -> openMapPoint(context, lat, lng, label) })
                     } else {
                         Column(Modifier.fillMaxSize()) {
@@ -1314,12 +1334,17 @@ private fun RiderMain(
                                     selectedContentColor = AyooTheme.colors.navigationActive, unselectedContentColor = AyooTheme.colors.navigationInactive)
                             }
                             if (vehicleBoard.active != null || vehicleBoard.enabled("ride")) {
-                                RideShortcut(vehicleBoard) { rideJobs = true }
+                                RideShortcut(vehicleBoard, ::openRides)
                             }
                             if (market.active != null || (vehicleBoard.allows("marketplace") && (market.enabled || market.error != null))) {
                                 MarketShortcut(market, showActive) { marketJobs = true }
                             }
-                            if (token != null && (showActive || vehicleBoard.allows("express"))) RiderExpressShortcut(token, showActive) { expressJobs = true }
+                            if (showActive && express.active) {
+                                FilledTonalButton(onClick = { selectedExpressId = null; expressJobs = true },
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 48.dp)) {
+                                    Text("Active Express delivery")
+                                }
+                            }
                             Box(Modifier.weight(1f)) {
                                 if (showActive) {
                                     ActiveDeliveryScreen(
@@ -1330,7 +1355,10 @@ private fun RiderMain(
                                         onChanged = { refreshTick++ }
                                     )
                                 } else {
-                                    AvailableOrdersScreen(session, refreshTick, locationSync, bookingsPaused) {
+                                    AvailableOrdersScreen(session, refreshTick, locationSync, bookingsPaused,
+                                        express.takeIf { vehicleBoard.checkExpressJobs }, ::openExpress,
+                                        vehicleBoard, ::openRides,
+                                        vehicleBoard.data == null || vehicleBoard.hasDispatch) {
                                         refreshTick++
                                         openTab(RiderTab.HOME)
                                     }
@@ -1386,6 +1414,11 @@ private fun RiderMain(
     }
 
     if(showNotifications)RiderNotificationCenter{showNotifications=false}
+    if (!expressJobs && !showNotifications && chatAlert == null &&
+        pushDialog?.target !in setOf("announcement", "test", "account_status")) {
+        if (express.alertId != null) ExpressBookingAlert(express, ::openExpress)
+        else if (!rideJobs) RideBookingAlert(vehicleBoard, ::openRides)
+    }
     BackHandler(showNotifications) { showNotifications = false }
     pushDialog?.let{r->if(r.target=="announcement"||r.target=="test"||r.target=="account_status")AlertDialog(onDismissRequest={pushDialog=null},title={Text(r.title)},text={Text(r.message)},confirmButton={TextButton(onClick={pushDialog=null}){Text("OK")}})}
 
@@ -1625,6 +1658,11 @@ private fun AvailableOrdersScreen(
     refreshTick: Int,
     locationSync: RiderLocationSyncState,
     bookingsPaused: Boolean,
+    express: ExpressBoard?,
+    openExpress: (Long) -> Unit,
+    vehicles: VehicleBoard,
+    openRides: () -> Unit,
+    hasDispatch: Boolean,
     onAccepted: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -1705,8 +1743,9 @@ private fun AvailableOrdersScreen(
         }
     }
 
-    LaunchedEffect(refreshTick) { load() }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(refreshTick, hasDispatch) { if (hasDispatch) load() }
+    LaunchedEffect(hasDispatch) {
+        if (!hasDispatch) return@LaunchedEffect
         while (true) {
             delay(5_000)
             load()
@@ -1718,6 +1757,35 @@ private fun AvailableOrdersScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        if (express != null) expressOffers(express, openExpress)
+        if (vehicles.error != null || vehicles.enabled("ride") && vehicles.active == null) {
+            val offers = vehicles.offers
+            item {
+                Text("AYOO Ride", style = MaterialTheme.typography.titleMedium)
+                if (vehicles.error != null || (offers?.length() ?: 0) == 0) {
+                    Text(vehicles.emptyMessage, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            items(offers?.length() ?: 0, key = { "ride-${offers!!.getJSONObject(it).getLong("id")}" }) { index ->
+                val trip = offers!!.getJSONObject(index)
+                OutlinedCard(onClick = openRides, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp)) {
+                        RideSummary(trip)
+                        Text("View rides →", modifier = Modifier.padding(top = 8.dp))
+                    }
+                }
+            }
+        }
+        if (express != null || vehicles.enabled("ride") || vehicles.error != null) item {
+            TextButton(onClick = {
+                if (express != null) express.retry++
+                scope.launch { vehicles.refresh() }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Refresh jobs") }
+        }
+        if (!hasDispatch) {
+            if (bookingsPaused) item { EmptyCard("Bookings paused. Enable a service in Settings.") }
+            return@LazyColumn
+        }
         item { Text("Nearby jobs · within 5 km", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp) }
         error?.let { message -> item { ErrorCard(message) { scope.launch { load() } } } }
         if (loading) item { CenterLoading() }
@@ -2455,6 +2523,7 @@ private fun EarningsScreen(session: RiderSessionManager, refreshTick: Int) {
                         }
                     }
                     FinanceSection.PERFORMANCE -> {
+                        item { ExpressCancellationStats(session.token, refreshTick) }
                         item { FinanceHeroCard("Completed deliveries", s.totalDeliveries.toString(), "All completed AYOO jobs") }
                         item {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
